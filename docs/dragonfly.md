@@ -12,7 +12,7 @@ Start Dragonfly once under the Windows user that will run the plugin. Close it b
 
 ### 2. Install FRReact Native Bridge
 
-Run `Install_FRReact_Plugin.cmd` from the extracted package or repository. It copies the plugin into matching `%LOCALAPPDATA%\Comet\Dragonfly*\pythonUserExtensions\Plugins\FRReactBridge` folders and records the source location. Rerun the installer if you move the checkout.
+Run `Install_FRReact_Plugin.cmd` from the extracted package or repository. It copies the plugin into matching `%LOCALAPPDATA%\Comet\Dragonfly*\pythonUserExtensions\Plugins\FRReactBridge` folders and records the source location. The installer records version `1.0` and the host path in `install_info.json`. Rerun the installer if you move the checkout. If your profile has a previous bridge under a different plugin name, disable that copy before starting the new bridge.
 
 ![Install the bridge files](assets/steps/df-install.svg)
 

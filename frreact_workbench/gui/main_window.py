@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QColo
                                QWidget)
 
 from .. import APP_TITLE, DISPLAY_NAME, DISPLAY_SUBTITLE, DISPLAY_SUBTITLE_ZH, __version__
+from ..branding import PLATFORM_NAME, PLATFORM_VERSION, build_info
 from ..core.dataset import DatasetManifest, Volume
 from ..core import backend as backend_probe
 from ..core.flow import default_regions
@@ -51,6 +52,7 @@ from .canvas import SliceView
 from .dialogs import (ASEDialog, DragonflyImportDialog, HydraulicClearDialog,
                       NewProjectDialog, StructureExportDialog)
 from .histogram_view import HistogramView
+from .lut import available_lut_names, resample_rgb
 from .viewer3d import MODES, ThreeDViewModel, Vtk3DView
 
 ANNOTATION_CLASS_COLORS = {
@@ -104,7 +106,8 @@ def _phase_color(phase) -> QColor:
 class WorkbenchWindow(QMainWindow):
     def __init__(self, project: Optional[Project] = None):
         super().__init__()
-        self.setWindowTitle(f"{APP_TITLE} — {DISPLAY_SUBTITLE}")
+        self.setWindowTitle("%s v%s — CT Explorer / Rock Modeler"
+                             % (APP_TITLE, __version__))
         self.resize(1500, 940)
         self.project: Optional[Project] = None
         self.volume: Optional[Volume] = None
@@ -112,6 +115,9 @@ class WorkbenchWindow(QMainWindow):
         self.last_recommendation: Optional[Dict] = None
         self._updating_table = False
         self.current_tool = "navigate"
+        self.current_lut_name = "Grayscale"
+        self._custom_lut_colors: Optional[np.ndarray] = None
+        self._custom_lut_name = "Active Dragonfly channel"
         self._preview_roi: Optional[ROI] = None
         self._pending_thresholds: List[float] = []
         self._active_thresholds: List[float] = []
@@ -136,7 +142,10 @@ class WorkbenchWindow(QMainWindow):
         splitter.setSizes([330, 760, 420])
         self.setCentralWidget(splitter)
         self.setStatusBar(QStatusBar())
-        self.statusBar().showMessage("Ready. Please create or open items.")
+        self.version_label = QLabel("%s v%s" % (APP_TITLE, __version__))
+        self.statusBar().addPermanentWidget(self.version_label)
+        self.statusBar().showMessage("%s v%s is ready. Create or open a project."
+                                     % (APP_TITLE, __version__))
 
     def _build_left_panel(self) -> QWidget:
         panel = QWidget()
@@ -204,16 +213,25 @@ class WorkbenchWindow(QMainWindow):
             "Annotation Mode only: First class/diameter/2D or 3D, then draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, type, type, type, type, type, or 3D in any view"
             "Right-click erases; the left key is also erased after ticking ” Left-key = Erasing Mode ”. Middle-key smoothing, rolling-wheel scaling;"
             "The mouse is released to save a thin brush.")
+        self.btn_probe = QPushButton("Probe")
+        self.btn_probe.setToolTip(
+            "Click a slice to inspect voxel indices, position, intensity, phase, ROI and hydraulic domain. "
+            "Right-click to clear the marker. Click Probe again or press Esc to exit.")
         for btn in (self.btn_navigate, self.btn_rect, self.btn_rect_cuboid,
-                    self.btn_annotate):
+                    self.btn_annotate, self.btn_probe):
             btn.setCheckable(True)
             tools.addWidget(btn)
         self.btn_navigate.setChecked(True)
         roi_layout.addLayout(tools)
-        self.btn_navigate.clicked.connect(lambda: self.set_tool("navigate"))
-        self.btn_rect.clicked.connect(lambda: self.set_tool("rectangle"))
-        self.btn_rect_cuboid.clicked.connect(lambda: self.set_tool("rectangle_cuboid"))
-        self.btn_annotate.clicked.connect(lambda: self.set_tool("annotation"))
+        # Clicking the active tool button returns to the navigation tool so
+        # Probe / annotation mode can always be exited from the same button.
+        self.btn_navigate.clicked.connect(lambda: self._click_tool_button("navigate"))
+        self.btn_rect.clicked.connect(lambda: self._click_tool_button("rectangle"))
+        self.btn_rect_cuboid.clicked.connect(
+            lambda: self._click_tool_button("rectangle_cuboid"))
+        self.btn_annotate.clicked.connect(
+            lambda: self._click_tool_button("annotation"))
+        self.btn_probe.clicked.connect(lambda: self._click_tool_button("probe"))
 
         fixed_row = QHBoxLayout()
         fixed_row.addWidget(QLabel("Current slice on the perpendicular axis"))
@@ -348,14 +366,35 @@ class WorkbenchWindow(QMainWindow):
         self.window_min.setValue(0); self.window_max.setValue(65535)
         vform.addRow("Low Greyscale", self.window_min)
         vform.addRow("Grey Ceiling", self.window_max)
+        self.lut_combo = QComboBox()
+        for name in available_lut_names():
+            self.lut_combo.addItem(name, name)
+        self.lut_combo.setCurrentText(self.current_lut_name)
+        self.lut_combo.setToolTip(
+            "Select a slice color map from the local Dragonfly library. "
+            "Built-in maps are available without Dragonfly.")
+        self.btn_lut_sync = QPushButton("Sync from Dragonfly")
+        self.btn_lut_sync.setToolTip(
+            "Use the color map currently shown for the source channel in Dragonfly.")
+        lut_row = QHBoxLayout()
+        lut_row.addWidget(self.lut_combo, 1)
+        lut_row.addWidget(self.btn_lut_sync)
+        lut_container = QWidget()
+        lut_container.setLayout(lut_row)
+        vform.addRow("Slice LUT", lut_container)
         vform.addRow(self.show_rock)
         vform.addRow(self.show_hydraulic)
         vform.addRow(self.axis_up)
+        self.probe_label = QLabel("Select Probe and click a slice to read a voxel.")
+        self.probe_label.setWordWrap(True)
+        vform.addRow(self.probe_label)
         self.window_min.valueChanged.connect(self.refresh_views)
         self.window_max.valueChanged.connect(self.refresh_views)
         self.show_rock.stateChanged.connect(self.refresh_views)
         self.show_hydraulic.stateChanged.connect(self.refresh_views)
-        self.axis_up.stateChanged.connect(self.refresh_views)
+        self.axis_up.stateChanged.connect(self._on_axis_up_changed)
+        self.lut_combo.currentIndexChanged.connect(self.on_lut_changed)
+        self.btn_lut_sync.clicked.connect(self.sync_lut_from_dragonfly)
         layout.addWidget(view_box)
         layout.addStretch(1)
         return panel
@@ -376,6 +415,10 @@ class WorkbenchWindow(QMainWindow):
                 lambda payload, ax=axis: self.finish_annotation_stroke(ax, payload))
             view.sliceClicked.connect(
                 lambda payload, ax=axis: self.on_slice_clicked(ax, payload))
+            view.probeRequested.connect(
+                lambda payload, ax=axis: self.on_probe_clicked(ax, payload))
+            view.probeCancelled.connect(self._exit_probe)
+            view.set_lut(self.current_lut_name)
             view.hoverInfo.connect(self.statusBar().showMessage)
             slider = QSlider(Qt.Horizontal)
             slider.setRange(0, 0)
@@ -2395,6 +2438,9 @@ class WorkbenchWindow(QMainWindow):
         act_ase_status = QAction("3D-ASE Status / CUDA", self)
         act_ase_status.triggered.connect(self.show_ase_status)
         menu_ase.addAction(act_ase_status)
+        act_gpu_status = QAction("GPU activity", self)
+        act_gpu_status.triggered.connect(self.show_gpu_status)
+        menu_ase.addAction(act_gpu_status)
         menu_advanced = self.menuBar().addMenu("Advanced")
         legacy_menu = menu_advanced.addMenu("Legacy Formats")
         legacy_menu.addAction(act_structure_stream)
@@ -2640,6 +2686,8 @@ class WorkbenchWindow(QMainWindow):
         self._pending_thresholds = []
         self._active_thresholds = self._active_thresholds_from_model()
         self._update_threshold_state_label()
+        if hasattr(self, "probe_label"):
+            self._clear_probe()
         if hasattr(self, "show_hydraulic"):
             # A display toggle must not leak from the previous project; the
             # hydraulic overlay starts hidden for every project.
@@ -2709,7 +2757,7 @@ class WorkbenchWindow(QMainWindow):
                 "The 3D scene has not yet been constructed; the current ROI is constructed after opening the 3D Preview tab.")
         self.hist_view.set_histogram(None)
         self.statusBar().showMessage("Item loaded: %s" % project.root_dir)
-        self.setWindowTitle("%s — %s" % (APP_TITLE, project.name))
+        self.setWindowTitle("%s v%s — %s" % (APP_TITLE, __version__, project.name))
 
     def save_project(self) -> None:
         if self.project is None:
@@ -2820,8 +2868,11 @@ class WorkbenchWindow(QMainWindow):
         QMessageBox.information(self, "Structure package", "The structure package has not yet been exported.")
 
     def show_about(self) -> None:
+        build = build_info()
         QMessageBox.information(
-            self, "About %s" % APP_TITLE,
+            self, f"About {APP_TITLE} v{__version__}",
+            f"{APP_TITLE} v{__version__}  |  {PLATFORM_NAME} v{PLATFORM_VERSION}\n"
+            f"Build {build['build_id']} ({build['source']})\n\n"
             f"{DISPLAY_SUBTITLE}\n{DISPLAY_SUBTITLE_ZH}\n\n"
             "The desktop interface prepares micro-CT volumes for downstream modeling. "
             "It supports orthogonal ROI editing, sparse brush annotation, "
@@ -2935,8 +2986,20 @@ class WorkbenchWindow(QMainWindow):
         normal_axis = min((("Z", nz), ("Y", ny), ("X", nx)), key=lambda item: item[1])[0]
         return {"Z": "XY", "Y": "XZ", "X": "YZ"}[normal_axis]
 
+    def _click_tool_button(self, tool: str) -> None:
+        """Toolbar button semantics: clicking the active tool cancels it."""
+        if getattr(self, "current_tool", "navigate") == tool:
+            self.set_tool("navigate")
+        else:
+            self.set_tool(tool)
+
+    def _exit_probe(self) -> None:
+        if getattr(self, "current_tool", "") == "probe":
+            self.set_tool("navigate")
+
     def set_tool(self, tool: str) -> None:
-        allowed = ("navigate", "rectangle", "rectangle_cuboid", "annotation")
+        allowed = ("navigate", "rectangle", "rectangle_cuboid", "annotation",
+                   "probe")
         if tool not in allowed:
             tool = "navigate"
         if getattr(self, "_hydraulic_edit_mode", None):
@@ -2944,18 +3007,26 @@ class WorkbenchWindow(QMainWindow):
             self._pending_hydraulic_voxels = None
             if hasattr(self, "btn_hyd_brush"):
                 self.btn_hyd_brush.setText("Refine Selection with Brush")
+        leaving_probe = (getattr(self, "current_tool", "") == "probe"
+                         and tool != "probe")
         self.current_tool = tool
         self._pending_annotation = None
+        if leaving_probe and hasattr(self, "views"):
+            self._clear_probe(
+                message="Probe closed. Select Probe to resume.")
         for name, btn in (("navigate", self.btn_navigate),
                           ("rectangle", self.btn_rect),
                           ("rectangle_cuboid", self.btn_rect_cuboid),
-                          ("annotation", self.btn_annotate)):
+                          ("annotation", self.btn_annotate),
+                          ("probe", self.btn_probe)):
             btn.setChecked(name == tool)
         active_axis = self.roi_view_axis() if self.volume is not None else "z"
         for axis, view in self.views.items():
             if tool == "annotation":
                 view.set_tool("annotation")
                 view.set_brush_radius(max(1, int(self.brush_spin.value()) // 2))
+            elif tool == "probe":
+                view.set_tool("probe")
             elif axis != active_axis:
                 view.set_tool("navigate")
             elif tool == "rectangle_cuboid":
@@ -2963,10 +3034,15 @@ class WorkbenchWindow(QMainWindow):
             else:
                 view.set_tool(tool)
         labels = {"rectangle": "Draw Cube", "rectangle_cuboid": "Draw Cuboid",
-                  "annotation": "Annotation Brush"}
-        self.statusBar().showMessage(
-            "Current tools: %s; ROI plane = %s (specifiable only for view; indicated three views available)"
-            % (labels.get(tool, tool), self.roi_plane()))
+                  "annotation": "Annotation Brush", "probe": "Probe"}
+        if tool == "probe":
+            self.statusBar().showMessage(
+                "Probe active. Click to inspect a voxel or right-click to clear. "
+                "Click Probe again or press Esc to exit.")
+        else:
+            self.statusBar().showMessage(
+                "Current tool: %s (ROI plane %s)"
+                % (labels.get(tool, tool), self.roi_plane()))
 
     def _apply_brush_radius(self) -> None:
         diameter = max(1, int(self.brush_spin.value()))
@@ -3721,6 +3797,8 @@ class WorkbenchWindow(QMainWindow):
             self.fixed_index_spin.blockSignals(True)
             self.fixed_index_spin.setValue(int(value))
             self.fixed_index_spin.blockSignals(False)
+        if hasattr(self, "probe_label"):
+            self._clear_probe(axis)
         self.refresh_view(axis)
 
     def _slice_arrays(self, axis: str, index: int):
@@ -3964,17 +4042,206 @@ class WorkbenchWindow(QMainWindow):
             self.refresh_view(axis)
 
     # -------------------------------------------------------- histogram
+    def on_lut_changed(self, index: int) -> None:
+        key = self.lut_combo.itemData(index)
+        if key == "__dragonfly_current__":
+            if self._custom_lut_colors is None:
+                return
+            for view in self.views.values():
+                view.set_lut_colors(self._custom_lut_name,
+                                    self._custom_lut_colors)
+            self.current_lut_name = self._custom_lut_name
+            return
+        name = str(key or self.lut_combo.currentText())
+        self.current_lut_name = name
+        for view in self.views.values():
+            view.set_lut(name)
+
+    def sync_lut_from_dragonfly(self) -> None:
+        guid = None
+        if self.project is not None:
+            guid = self.project.dataset_manifest.source_guid
+        try:
+            client = backend_probe.active_bridge_client(timeout=4.0)
+            result = client.channel_lut(guid=guid, samples=256, timeout=8.0)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(
+                self, "LUT sync failed",
+                "Could not read the active channel LUT from Dragonfly.\n%s: %s\n\n"
+                "You can still select a color map from the local library."
+                % (type(exc).__name__, exc))
+            return
+        colors = result.get("colors") or []
+        try:
+            table = resample_rgb(colors, 256)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "LUT sync failed", str(exc))
+            return
+        self._custom_lut_colors = table
+        label = result.get("lut_title") or result.get("channel_title") or \
+            "Active Dragonfly channel"
+        self._custom_lut_name = "Dragonfly: %s" % label
+        existing = self.lut_combo.findData("__dragonfly_current__")
+        if existing < 0:
+            self.lut_combo.blockSignals(True)
+            self.lut_combo.addItem(self._custom_lut_name,
+                                   "__dragonfly_current__")
+            self.lut_combo.blockSignals(False)
+            existing = self.lut_combo.findData("__dragonfly_current__")
+        else:
+            self.lut_combo.setItemText(existing, self._custom_lut_name)
+        self.lut_combo.setCurrentIndex(existing)
+        for view in self.views.values():
+            view.set_lut_colors(self._custom_lut_name, table)
+        self.current_lut_name = self._custom_lut_name
+        self.statusBar().showMessage(
+            "Applied Dragonfly LUT %s (%d samples)"
+            % (label, table.shape[0]), 8000)
+
+    # ------------------------------------------------------------ probe
+    def _probe_phase_name(self, value: float, x: int, y: int, z: int):
+        if self.project is None:
+            return None, None
+        gray_phase = None
+        for phase in self.project.model.sorted_phases():
+            if getattr(phase, "spatial_only", False) or getattr(
+                    phase, "spatial_roi_ids", None):
+                continue
+            if float(phase.gray_min) <= value < float(phase.gray_max):
+                gray_phase = phase
+                break
+        spatial_phase = None
+        for phase in self.project.model.sorted_phases():
+            ids = set(getattr(phase, "spatial_roi_ids", None) or [])
+            if not ids:
+                continue
+            for roi in self.project.rois:
+                if roi.roi_id not in ids:
+                    continue
+                try:
+                    mask = roi.mask_view("z", z, self.volume.shape)
+                except Exception:  # noqa: BLE001
+                    continue
+                if 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] \
+                        and bool(mask[y, x]):
+                    spatial_phase = phase
+                    break
+            if spatial_phase is not None:
+                break
+        return gray_phase, spatial_phase
+
+    def _probe_roi_names(self, axis: str, index: int, x: int, y: int,
+                         z: int) -> List[str]:
+        if self.project is None:
+            return []
+        hits = []
+        if axis == "z":
+            row = y
+        else:
+            row = z
+        col = x if axis in ("z", "y") else y
+        for roi in self.project.rois:
+            try:
+                mask = roi.mask_view(axis, index, self.volume.shape)
+            except Exception:  # noqa: BLE001
+                continue
+            if 0 <= row < mask.shape[0] and 0 <= col < mask.shape[1] \
+                    and bool(mask[row, col]):
+                hits.append(roi.name)
+        return hits
+
+    def on_probe_clicked(self, axis: str, payload: Dict) -> None:
+        if self.project is None or self.volume is None:
+            return
+        try:
+            index = int(self.sliders[axis].value())
+            x, y, z = self._annotation_global_coord(axis, index, payload)
+            value = float(self.volume.read(z, z + 1, y, y + 1, x, x + 1)[0, 0, 0])
+        except Exception as exc:  # noqa: BLE001
+            self.statusBar().showMessage("Probe failed: %s: %s"
+                                         % (type(exc).__name__, exc), 6000)
+            return
+        manifest = self.volume.manifest
+        dx, dy, dz = (float(v) for v in manifest.spacing_m_xyz)
+        ox, oy, oz = (float(v) for v in manifest.origin_m_xyz)
+        direction = np.asarray(manifest.direction, dtype=float)
+        local = np.array([x * dx, y * dy, z * dz], dtype=float)
+        world_m = direction @ local + np.array([ox, oy, oz], dtype=float)
+        world_mm = world_m * 1000.0
+        gray_phase, spatial_phase = self._probe_phase_name(value, x, y, z)
+        roi_hits = self._probe_roi_names(axis, index, x, y, z)
+        domain_id = None
+        try:
+            labels = self.project.hydraulic_map().labels_for_bbox(
+                [z, z + 1, y, y + 1, x, x + 1])
+            domain_id = int(labels[0, 0, 0])
+        except Exception:  # noqa: BLE001
+            domain_id = None
+        phase_text = "Outside all intensity classes"
+        if gray_phase is not None:
+            phase_text = "%s (phase %d, [%g, %g))" % (
+                gray_phase.candidate_name, gray_phase.phase_id,
+                gray_phase.gray_min, gray_phase.gray_max)
+        if spatial_phase is not None:
+            phase_text += ", spatial class %s (phase %d)" % (
+                spatial_phase.candidate_name, spatial_phase.phase_id)
+        domain_text = "Unassigned or unavailable"
+        if domain_id is not None:
+            domain_text = "%d %s" % (
+                domain_id, HYDRAULIC_DOMAINS.get(domain_id, "Unknown"))
+        self.probe_label.setText(
+            "Probe\n"
+            "Voxel  x=%d, y=%d, z=%d\n"
+            "Position  X=%.4f mm, Y=%.4f mm, Z=%.4f mm\n"
+            "Intensity  %g (%s)\n"
+            "Phase  %s\n"
+            "ROI       %s\n"
+            "Hydraulic domain  %s"
+            % (x, y, z, world_mm[0], world_mm[1], world_mm[2], value,
+               self.volume.dtype, phase_text,
+               ", ".join(roi_hits) if roi_hits else "None",
+               domain_text))
+        self.statusBar().showMessage(
+            "Probe x=%d y=%d z=%d intensity=%g phase=%s"
+            % (x, y, z, value, gray_phase.candidate_name
+               if gray_phase is not None else "None"), 8000)
+
+    def _clear_probe(self, axis: Optional[str] = None,
+                     message: Optional[str] = None) -> None:
+        axes = [axis] if axis else list(self.views)
+        for name in axes:
+            view = self.views.get(name)
+            if view is not None:
+                view.clear_probe_point()
+        if hasattr(self, "probe_label"):
+            self.probe_label.setText(
+                message or "Marker cleared. Select Probe and click a slice.")
+
+    def _on_axis_up_changed(self, *args) -> None:
+        # The probe marker is stored in display coordinates; flipping the
+        # vertical axis would otherwise leave it on the wrong voxel.
+        if hasattr(self, "probe_label"):
+            self._clear_probe()
+        self.refresh_views()
+
+    # -------------------------------------------------------- histogram
     def _active_thresholds_from_model(self) -> List[float]:
         if self.project is None or not self.project.model.phases:
             return []
-        phases = self.project.model.sorted_phases()
+        phases = [p for p in self.project.model.sorted_phases()
+                  if not (getattr(p, "spatial_only", False)
+                          or getattr(p, "spatial_roi_ids", None))]
+        phases = sorted(phases, key=lambda p: (p.gray_min, p.gray_max))
         return [float(p.gray_max) for p in phases[:-1]]
 
     def _class_stats_for(self, thresholds: Sequence[int]) -> List[Dict]:
         if self.project is None or self.volume is None:
             return []
         counts = roi_class_counts(self.volume, self.project.rois, thresholds)
-        phases = self.project.model.sorted_phases()
+        phases = [p for p in self.project.model.sorted_phases()
+                  if not (getattr(p, "spatial_only", False)
+                          or getattr(p, "spatial_roi_ids", None))]
+        phases = sorted(phases, key=lambda p: (p.gray_min, p.gray_max))
         same_count = len(phases) == len(counts["counts"])
         stats = []
         for i, (count, fraction) in enumerate(zip(counts["counts"], counts["fractions"])):
@@ -4233,6 +4500,60 @@ class WorkbenchWindow(QMainWindow):
                len(store.strokes) if store else "?",
                store.counts() if store else "?", active))
 
+    def show_gpu_status(self) -> None:
+        from ..core import gpu_compute
+        status = gpu_compute.status()
+        gpu = status.get("gpu") or {}
+        labels = {
+            "histogram": "Histogram and threshold counts",
+            "bincount": "Label counts",
+            "label_components": "Connected components (6/18/26)",
+            "distance_transform": "Euclidean distance and local thickness",
+            "rock_phase_labels": "Rock phase labels",
+            "flow_labels": "Flow label LUT",
+            "multiscale_features": "Multiscale features",
+            "random_forest": "Random forest training and prediction",
+            "multi_otsu_gmm": "Multi-Otsu / 1D GMM",
+            "raw_io_sha256": "RAW file I/O",
+            "rle_export": "Run-length encoding",
+            "vtk_rendering": "3D rendering",
+        }
+        lines = [
+            "CUDA: %s" % status.get("available"),
+            "GPU: %s (device=%s, policy=%s)"
+            % (gpu.get("name") or gpu.get("error"), gpu.get("device", "?"),
+               gpu.get("selection", "unknown")),
+            "GPU memory free: %.2f / %.2f GiB"
+            % (float(gpu.get("free_bytes", 0)) / 2**30,
+               float(gpu.get("total_bytes", 0)) / 2**30),
+            "Requested backend: %s" % status.get("requested_backend"),
+            "",
+            "CUDA support by operation (check mark) and CPU or I/O tasks (dash)",
+        ]
+        for key, label in labels.items():
+            item = status.get("ops", {}).get(key, {})
+            mark = "✓" if item.get("implemented") else "—"
+            last = item.get("last") or {}
+            suffix = ""
+            calls = item.get("calls") or {}
+            if calls:
+                suffix = " | GPU %d / CPU %d" % (int(calls.get("gpu", 0)),
+                                                int(calls.get("cpu", 0)))
+            if last.get("backend"):
+                suffix += " | last=%s" % last["backend"]
+                if last.get("note"):
+                    suffix += " (%s)" % last["note"]
+            elif item.get("reason"):
+                suffix = " | %s" % item["reason"]
+            lines.append("%s %s%s" % (mark, label, suffix))
+        lines.append("")
+        env = status.get("env", {})
+        lines.append("Environment: FRREACT_FRONT_GPU_BACKEND=%s, "
+                     "FRREACT_FRONT_GPU_MIN_VOXELS=%s"
+                     % (env.get("FRREACT_FRONT_GPU_BACKEND") or "auto",
+                        env.get("FRREACT_FRONT_GPU_MIN_VOXELS") or "default"))
+        QMessageBox.information(self, "GPU activity", "\n".join(lines))
+
     def on_boundary_dragged(self, index: int, gray: float) -> None:
         # Dragging edits only the pending preview; active phases are unchanged
         # until the user presses Apply.
@@ -4316,23 +4637,80 @@ class WorkbenchWindow(QMainWindow):
                 "Please remove/ replace ROI or create a new greyscale category.")
             self.refresh_phase_table()
             return
+        old_min, old_max = float(phase.gray_min), float(phase.gray_max)
+        rollback = [(phase, old_min, old_max)]
         try:
             if item.column() == 0:
                 phase.candidate_name = item.text().strip()
             elif item.column() == 1:
-                phase.gray_min = float(item.text())
+                new_min = float(item.text())
+                phase.gray_min = new_min
+                neighbor = self._linked_gray_neighbor(phase, before=True)
+                if neighbor is not None and abs(float(neighbor.gray_max) - old_min) < 1e-9:
+                    rollback.append((neighbor, float(neighbor.gray_min),
+                                     float(neighbor.gray_max)))
+                    neighbor.gray_max = new_min
             elif item.column() == 2:
-                phase.gray_max = float(item.text())
+                new_max = float(item.text())
+                phase.gray_max = new_max
+                neighbor = self._linked_gray_neighbor(phase, before=False)
+                if neighbor is not None and abs(float(neighbor.gray_min) - old_max) < 1e-9:
+                    rollback.append((neighbor, float(neighbor.gray_min),
+                                     float(neighbor.gray_max)))
+                    neighbor.gray_min = new_max
             elif item.column() == 6:
                 phase.confidence = item.text().strip()
             self.project.model.validate()
         except Exception as exc:  # noqa: BLE001
+            for target, gray_min, gray_max in rollback:
+                target.gray_min = gray_min
+                target.gray_max = gray_max
             QMessageBox.warning(self, "Iwabuya verification failed", str(exc))
             self.refresh_phase_table()
             return
         self._recount_phases()
+        self._sync_histogram_to_model()
         self.refresh_views()
         self.statusBar().showMessage("Updated rock view %s" % phase.candidate_name)
+
+    def _linked_gray_neighbor(self, phase: RockPhase,
+                              before: bool) -> Optional[RockPhase]:
+        """Adjacent gray class in value order; used to keep ranges contiguous."""
+        if self.project is None:
+            return None
+        gray_phases = [p for p in self.project.model.sorted_phases()
+                       if not (getattr(p, "spatial_only", False)
+                               or getattr(p, "spatial_roi_ids", None))]
+        ordered = sorted(gray_phases, key=lambda p: (p.gray_min, p.gray_max))
+        ids = [p.phase_id for p in ordered]
+        if phase.phase_id not in ids:
+            return None
+        position = ids.index(phase.phase_id)
+        if before:
+            return ordered[position - 1] if position > 0 else None
+        return ordered[position + 1] if position + 1 < len(ordered) else None
+
+    def _sync_histogram_to_model(self) -> None:
+        """Redraw active/pending threshold lines after a phase-table edit."""
+        if self.hist is None or self.project is None:
+            return
+        gray_phases = [p for p in self.project.model.sorted_phases()
+                       if not (getattr(p, "spatial_only", False)
+                               or getattr(p, "spatial_roi_ids", None))]
+        gray_phases = sorted(gray_phases, key=lambda p: (p.gray_min, p.gray_max))
+        cuts = [float(p.gray_max) for p in gray_phases[:-1]]
+        stats = [{"name": p.candidate_name, "count": p.voxel_count,
+                  "fraction": p.volume_fraction, "color": p.color}
+                 for p in gray_phases]
+        self._active_thresholds = list(cuts)
+        self._pending_thresholds = list(cuts)
+        # Uncertainty bands belonged to the previous recommendation; manual
+        # edits invalidate them, while histogram peaks remain data features.
+        self._last_bands = []
+        self.hist_view.set_data(self.hist, cuts, cuts, [],
+                                self._last_peaks, stats,
+                                self.log_check.isChecked())
+        self._update_threshold_state_label()
 
     def _recount_phases(self) -> None:
         if self.project is None or self.volume is None or not self.project.model.phases:
@@ -4340,6 +4718,7 @@ class WorkbenchWindow(QMainWindow):
         phases = self.project.model.sorted_phases()
         gray_phases = [p for p in phases if not (getattr(p, "spatial_only", False)
                                                 or getattr(p, "spatial_roi_ids", None))]
+        gray_phases = sorted(gray_phases, key=lambda p: (p.gray_min, p.gray_max))
         if not gray_phases:
             self.refresh_phase_table()
             return

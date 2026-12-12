@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import export as exporter
+from . import gpu_compute
 from .dataset import DatasetManifest, Volume
 from .flow import AssignmentContext, FlowAssignment
 from .histogram import (Histogram, integer_phase_ranges, normalize_integer_thresholds,
@@ -36,7 +37,7 @@ def _analysis_rois(rois: ROISet) -> ROISet:
 
 
 def roi_histogram(volume: Volume, rois: ROISet, bins: int = 4096,
-                  chunk_z: int = 32) -> Histogram:
+                  chunk_z: int = 32, *, backend: Optional[str] = None) -> Histogram:
     """Histogram over all ROIs, read inside the ROI bounding box only."""
     if len(rois) == 0:
         raise PipelineError("At least one ROI is required to calculate histogram")
@@ -54,26 +55,30 @@ def roi_histogram(volume: Volume, rois: ROISet, bins: int = 4096,
     lo, hi = volume.value_range()
     if not hi > lo:
         hi = lo + 1.0
+    edges = np.linspace(lo, hi, bins + 1)
     counts = np.zeros(bins, dtype=np.int64)
-    chunk = max(1, int(chunk_z))
+    roi_voxels = sum(int(m.sum()) for m in masks.values())
+    chunk = gpu_compute.chunk_z_for_gpu(
+        (z1 - z0, y1 - y0, x1 - x0), chunk_z, work_voxels=roi_voxels,
+        backend=backend)
     for zz0 in range(z0, z1, chunk):
         zz1 = min(z1, zz0 + chunk)
         block = volume.read(zz0, zz1, y0, y1, x0, x1)
-        trimmed = block[: zz1 - zz0]
+        trimmed = np.asarray(block[: zz1 - zz0])
         keep = np.zeros(trimmed.shape, dtype=bool)
         for i, z in enumerate(range(zz0, zz1)):
             m = masks.get(z)
             if m is not None:
                 keep[i] = m
-        values = trimmed[keep]
-        if values.size:
-            counts += np.histogram(values, bins=bins, range=(lo, hi))[0]
-    edges = np.linspace(lo, hi, bins + 1)
+        if keep.any():
+            counts += gpu_compute.histogram_counts(trimmed, edges, keep=keep,
+                                                   backend=backend)
     return Histogram(counts, edges)
 
 
 def roi_class_counts(volume: Volume, rois: ROISet,
-                     thresholds: Sequence[int], chunk_z: int = 32) -> Dict:
+                     thresholds: Sequence[int], chunk_z: int = 32, *,
+                     backend: Optional[str] = None) -> Dict:
     """Exact per-class voxel counts and fractions inside the full ROI union.
 
     Denominator is the number of ROI voxels with a finite value read from the
@@ -98,8 +103,12 @@ def roi_class_counts(volume: Volume, rois: ROISet,
         for z in range(max(z0, rz0), min(z1, rz1)):
             m2d = roi.mask_at_z(z, ny, nx, nz)[y0:y1, x0:x1]
             masks[z] = (masks[z] | m2d) if z in masks else m2d.copy()
+    bin_edges = np.asarray(edges, dtype=np.float64)
     counts = np.zeros(len(edges) - 1, dtype=np.int64)
-    chunk = max(1, int(chunk_z))
+    roi_voxels = sum(int(m.sum()) for m in masks.values())
+    chunk = gpu_compute.chunk_z_for_gpu(
+        (z1 - z0, y1 - y0, x1 - x0), chunk_z, work_voxels=roi_voxels,
+        backend=backend)
     for zz0 in range(z0, z1, chunk):
         zz1 = min(z1, zz0 + chunk)
         block = volume.read(zz0, zz1, y0, y1, x0, x1)
@@ -109,9 +118,9 @@ def roi_class_counts(volume: Volume, rois: ROISet,
             m = masks.get(z)
             if m is not None:
                 keep[i] = m
-        values = trimmed[keep]
-        if values.size:
-            counts += np.histogram(values, bins=edges)[0].astype(np.int64)
+        if keep.any():
+            counts += gpu_compute.histogram_counts(trimmed, bin_edges,
+                                                   keep=keep, backend=backend)
     total = int(counts.sum())
     fractions = [float(c / total) if total else 0.0 for c in counts]
     return {"thresholds": cuts, "counts": [int(c) for c in counts],

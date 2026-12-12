@@ -8,6 +8,8 @@ from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygon
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from .lut import lut_rgb
+
 CAPTION_HEIGHT = 22
 
 AXIS_LABELS = {
@@ -17,16 +19,25 @@ AXIS_LABELS = {
 }
 
 
-def _as_qimage(gray: np.ndarray, window: Tuple[float, float]) -> QImage:
+def _as_qimage(gray: np.ndarray, window: Tuple[float, float],
+               lut: Optional[np.ndarray] = None) -> QImage:
     lo, hi = float(window[0]), float(window[1])
     data = np.asarray(gray, dtype=np.float32)
     if hi <= lo:
         hi = lo + 1.0
     scaled = np.clip((data - lo) / (hi - lo), 0.0, 1.0)
-    buf = (scaled * 255.0).astype(np.uint8)
-    buf = np.ascontiguousarray(buf)
-    h, w = buf.shape
-    return QImage(buf.data, w, h, w, QImage.Format_Grayscale8).copy()
+    if lut is None:
+        buf = (scaled * 255.0).astype(np.uint8)
+        buf = np.ascontiguousarray(buf)
+        h, w = buf.shape
+        return QImage(buf.data, w, h, w, QImage.Format_Grayscale8).copy()
+    table = np.asarray(lut, dtype=np.uint8)
+    if table.ndim != 2 or table.shape[1] != 3 or table.shape[0] < 2:
+        raise ValueError("Expected an N x 3 uint8 color array")
+    indices = (scaled * (table.shape[0] - 1)).astype(np.intp)
+    rgb = np.ascontiguousarray(table[indices])
+    h, w = rgb.shape[:2]
+    return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
 
 
 def _mask_qimage(mask: np.ndarray, color: QColor, alpha: int = 90) -> QImage:
@@ -46,6 +57,8 @@ class SliceView(QWidget):
     annotationPainted = Signal(dict)
     annotationFinished = Signal(dict)
     sliceClicked = Signal(dict)
+    probeRequested = Signal(dict)
+    probeCancelled = Signal()
     hoverInfo = Signal(str)
     sliceRequested = Signal(int)
 
@@ -56,6 +69,9 @@ class SliceView(QWidget):
         self._window = (0.0, 1.0)
         self._overlays: List[Tuple[np.ndarray, QColor, int]] = []
         self._tool = "navigate"
+        self._lut_name = "Grayscale"
+        self._lut_rgb: Optional[np.ndarray] = None
+        self._probe_point: Optional[Tuple[float, float]] = None
         self._vertical_arrow = "↓"
         self._vertical_flip = False
         self._drag_start: Optional[Tuple[float, float]] = None
@@ -94,6 +110,32 @@ class SliceView(QWidget):
         self._window = (float(window[0]), float(window[1]))
         self.update()
 
+    def set_lut(self, name: str) -> None:
+        self._lut_name = str(name)
+        self._lut_rgb = None if self._lut_name.lower() in ("grayscale", "gray") \
+            else lut_rgb(self._lut_name)
+        self.update()
+
+    def set_lut_colors(self, name: str, colors: np.ndarray) -> None:
+        table = np.asarray(colors, dtype=np.uint8)
+        if table.ndim != 2 or table.shape[1] != 3 or table.shape[0] < 2:
+            raise ValueError("Expected at least two RGB rows")
+        self._lut_name = str(name)
+        self._lut_rgb = table
+        self.update()
+
+    @property
+    def lut_name(self) -> str:
+        return self._lut_name
+
+    def set_probe_point(self, point: Optional[Tuple[float, float]]) -> None:
+        self._probe_point = (float(point[0]), float(point[1])) if point else None
+        self.update()
+
+    def clear_probe_point(self) -> None:
+        self._probe_point = None
+        self.update()
+
     def set_overlays(self, overlays: Sequence[Tuple[np.ndarray, QColor, int]]) -> None:
         self._overlays = list(overlays)
         self.update()
@@ -109,7 +151,7 @@ class SliceView(QWidget):
     def set_tool(self, tool: str) -> None:
         if tool not in ("navigate", "rectangle", "ellipse", "polygon",
                         "quadrilateral", "freehand", "annotation",
-                        "component_select"):
+                        "component_select", "probe"):
             raise ValueError("Unknown tool: %s" % tool)
         self._tool = tool
         self._polygon.clear()
@@ -186,12 +228,22 @@ class SliceView(QWidget):
         self._img_rect = self._compute_image_rect()
         h, w = self._gray.shape
         self._image_size = (w, h)
-        painter.drawImage(self._img_rect, _as_qimage(self._gray, self._window))
+        painter.drawImage(self._img_rect,
+                          _as_qimage(self._gray, self._window, self._lut_rgb))
         for mask, color, alpha in self._overlays:
             if mask.shape != self._gray.shape:
                 continue
             painter.drawImage(self._img_rect, _mask_qimage(mask, QColor(color), alpha))
         painter.setRenderHint(QPainter.Antialiasing, True)
+        if self._probe_point is not None:
+            center = self.widget_pos_for_image_point(*self._probe_point)
+            painter.setPen(QPen(QColor(255, 214, 102), 1, Qt.DashLine))
+            painter.drawLine(QPoint(center.x(), self._img_rect.top()),
+                             QPoint(center.x(), self._img_rect.bottom()))
+            painter.drawLine(QPoint(self._img_rect.left(), center.y()),
+                             QPoint(self._img_rect.right(), center.y()))
+            painter.setPen(QPen(QColor(255, 214, 102), 2))
+            painter.drawEllipse(center, 5, 5)
         # in-progress shape
         pen = QPen(QColor(255, 214, 102), 2, Qt.DashLine)
         painter.setPen(pen)
@@ -241,6 +293,16 @@ class SliceView(QWidget):
             self._pan_origin = self._pan
             return
         if pt is None:
+            return
+        if self._tool == "probe":
+            if event.button() == Qt.LeftButton:
+                self._probe_point = pt
+                self.update()
+                self.probeRequested.emit({"x": float(pt[0]), "y": float(pt[1]),
+                                          "view_axis": self.axis,
+                                          "slice_index": self._slice_index})
+            elif event.button() == Qt.RightButton:
+                self.clear_probe_point()
             return
         if self._tool == "component_select":
             if event.button() == Qt.LeftButton:
@@ -404,6 +466,10 @@ class SliceView(QWidget):
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:
+            if self._tool == "probe":
+                self.clear_probe_point()
+                self.probeCancelled.emit()
+                return
             self.cancel_drawing()
             return
         if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self._tool == "polygon":

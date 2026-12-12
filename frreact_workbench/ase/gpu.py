@@ -15,6 +15,9 @@ import glob
 import os
 from typing import Dict, List, Optional
 
+from ..branding import GPU_PREFERRED_NAME_ENVS
+
+PREFERRED_GPU_ENV = GPU_PREFERRED_NAME_ENVS[0]
 _CUPY = None
 _ERROR: Optional[str] = None
 _CUDA_DIRS: List[str] = []
@@ -22,7 +25,6 @@ _HANDLES: List[object] = []
 _BOOTSTRAPPED = False
 _SELECTED_DEVICE: Optional[int] = None
 _SELECTED_NAME: Optional[str] = None
-PREFERRED_GPU_ENV = "FRREACT_GPU_PREFERRED_NAME"
 
 
 def _local_cuda_dirs() -> List[str]:
@@ -62,10 +64,11 @@ def _bootstrap_dll_paths() -> None:
 
 
 def _preferred_gpu_name() -> str:
-    return (os.environ.get(PREFERRED_GPU_ENV)
-            or os.environ.get("FRLBM_GPU_PREFERRED_NAME")
-            or os.environ.get("CTPRO_GPU_PREFERRED_NAME")
-            or "").strip()
+    for name in GPU_PREFERRED_NAME_ENVS:
+        value = str(os.environ.get(name, "") or "").strip()
+        if value:
+            return value
+    return ""
 
 
 def _cuda_device_names(cp) -> List[Dict]:
@@ -143,6 +146,13 @@ def import_cupy():
         return None
     finally:
         os.add_dll_directory = real_add  # type: ignore[assignment]
+
+
+def selected_cuda_device() -> Optional[int]:
+    """Return the policy-selected CUDA device index (``None`` if unavailable)."""
+    if _CUPY is None:
+        import_cupy()
+    return _SELECTED_DEVICE
 
 
 def cupy_status() -> Dict:

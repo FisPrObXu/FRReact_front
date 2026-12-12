@@ -1,4 +1,4 @@
-"""Client side of the FRReact <-> Dragonfly file bridge.
+"""Client side of the FRReact_front <-> Dragonfly file bridge.
 
 The bridge is deliberately boring: a JSON request/response exchange inside the
 approved root, an allowlist of fixed actions, request IDs, a token and a
@@ -20,6 +20,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from ..branding import COMPONENT_VERSION
+
 BRIDGE_SCHEMA = "ctpro.dragonfly.bridge/1"
 ALLOWED_ACTIONS = (
     "handshake", "session_info", "list_selected", "list_channels",
@@ -31,6 +33,7 @@ ALLOWED_ACTIONS = (
     "native_local_otsu", "native_roi_boolean",
     "native_connected_components", "native_roi_to_multiroi",
     "native_export_multiroi", "open_native_tool", "native_tool_status",
+    "channel_lut",
     "diagnostic_create_channel_from_raw", "delete_object", "stop",
 )
 HEARTBEAT_STALE_S = 5.0
@@ -121,6 +124,8 @@ class BridgeClient:
             "token": self.token,
             "created_at": _now(),
             "created_by": "frreact_workbench",
+            "product": "FRReact_front",
+            "product_version": COMPONENT_VERSION,
             "allowed_root": self.root,
             "exchange_dir": exchange,
             "host_script": host_script_path(),
@@ -133,8 +138,8 @@ class BridgeClient:
     def load_command(self) -> str:
         if not self.exchange_dir:
             return ""
-        return ('exec(open(r"%s", encoding="utf-8").read()); '
-                'host = start_bridge(r"%s")' % (host_script_path(), self.exchange_dir))
+        return ('import runpy; bridge = runpy.run_path(r"%s"); '
+                'start_bridge = bridge["start_bridge"]; host = start_bridge(r"%s")' % (host_script_path(), self.exchange_dir))
 
     def protocol(self) -> Dict:
         if not self.exchange_dir:
@@ -296,6 +301,12 @@ class BridgeClient:
     def selected_channel_info(self, guid: Optional[str] = None,
                               timeout: float = 5.0) -> Dict:
         return self.request("selected_channel_info", {"guid": guid},
+                            timeout).get("result", {})
+
+    def channel_lut(self, guid: Optional[str] = None, samples: int = 256,
+                    timeout: float = 8.0) -> Dict:
+        return self.request("channel_lut",
+                            {"guid": guid, "samples": int(samples)},
                             timeout).get("result", {})
 
     def create_bbox_roi(self, bbox_zyx_half_open, name: str = "FRReact_derived_roi",

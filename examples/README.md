@@ -1,4 +1,4 @@
-# Included examples
+# Included examples for FRReact_front 1.0
 
 Open either folder with **File → Open Project**. Each project includes the CT volume, saved ROI, phase settings, and exported files.
 

@@ -17,6 +17,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import gpu_compute
+
 EVIDENCE_LEVELS = ("measured", "inferred", "assumed", "unknown")
 SUPPORTED_FORMATS = ("raw", "npy", "tiff", "vti", "linked")
 SUPPORTED_DTYPES = ("uint8", "uint16", "int16", "uint32", "float32")
@@ -339,7 +341,8 @@ class Volume:
 
     def histogram(self, bins: int = 4096, value_range: Optional[Sequence[float]] = None,
                   mask_fn: Optional[Callable[[int], Optional[np.ndarray]]] = None,
-                  chunk_z: int = 32) -> Tuple[np.ndarray, np.ndarray]:
+                  chunk_z: int = 32, *,
+                  backend: Optional[str] = None) -> Tuple[np.ndarray, np.ndarray]:
         """Streamed histogram. ``mask_fn(z)`` may return an XY boolean mask for slice z."""
         if bins < 2:
             raise DatasetError("bins must > = 2")
@@ -347,23 +350,26 @@ class Volume:
                   else self.value_range())
         if not hi > lo:
             hi = lo + 1.0
+        edges = np.linspace(lo, hi, bins + 1)
         counts = np.zeros(bins, dtype=np.int64)
         nz = self.shape[0]
+        chunk_z = gpu_compute.chunk_z_for_gpu(
+            self.shape, chunk_z, backend=backend)
         for z0 in range(0, nz, chunk_z):
             z1 = min(nz, z0 + chunk_z)
             block = np.array(self._data[z0:z1])
+            keep = None
             if mask_fn is not None:
                 keep = np.zeros(block.shape, dtype=bool)
                 for i, z in enumerate(range(z0, z1)):
                     m = mask_fn(z)
                     if m is not None:
                         keep[i] = m
-                block = block[keep]
-            else:
-                block = block.reshape(-1)
+                if not keep.any():
+                    continue
             if block.size:
-                counts += np.histogram(block, bins=bins, range=(lo, hi))[0]
-        edges = np.linspace(lo, hi, bins + 1)
+                counts += gpu_compute.histogram_counts(block, edges, keep=keep,
+                                                        backend=backend)
         return counts, edges
 
     def describe(self) -> Dict:

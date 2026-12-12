@@ -43,6 +43,10 @@ def test_new_export_carries_identity(tmp_path, demo_project, synthetic_volume):
     export_structure_package(str(out), demo_project)
     meta = json.load(open(out / "metadata.json", encoding="utf-8"))
     manifest = json.load(open(out / "manifest.json", encoding="utf-8"))
+    from frreact_workbench import __version__
+    for item in (meta, manifest):
+        assert item["producer_software_version"] == __version__
+        assert item["producer_platform_version"] == "2.5"
     identity = meta["identity"]
     assert identity["sample_id"] == "synthetic"
     assert identity["sample_id_source"] == "dataset_id_fallback"

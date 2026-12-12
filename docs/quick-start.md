@@ -6,7 +6,7 @@ Open an included CT project first, then apply the workflow to your own scan. The
 
 ### 1. Download and extract FRReact_front
 
-Download **FRReact_front-v1.0.2.zip** from the [v1.0.2 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0.2). Extract it to a writable folder and open PowerShell where `README.md` and `requirements.txt` are located.
+Download [FRReact_front-v1.0.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0). Extract it to a writable folder and open PowerShell where `README.md` and `requirements.txt` are located.
 
 ![Open the release asset](assets/steps/download.svg)
 
@@ -44,7 +44,7 @@ Open the `examples` directory inside the extracted package. Each project include
 .\.venv\Scripts\python.exe -m frreact_workbench --project examples/example1
 ```
 
-Select **Volume ROI** and inspect the XY, XZ, and YZ views. To use the launcher, run `Start_FRReact.cmd` and select the project from the **File** menu.
+Select **Volume ROI** and inspect the XY, XZ, and YZ views. The status bar shows **FRReact_front v1.0**. To use the launcher, run `Start_FRReact.cmd` and select the project from the **File** menu.
 
 ![Open an included project and select the saved ROI](assets/steps/open-example.svg)
 

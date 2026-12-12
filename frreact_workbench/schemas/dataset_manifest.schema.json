@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ctpro-workbench-dataset-manifest-1.1",
-  "title": "FRReact v1.1 dataset_manifest.json",
+  "title": "FRReact schema 1.1 for dataset_manifest.json",
   "type": "object",
   "required": ["dataset_id", "path", "format", "dtype", "endianness", "header_bytes",
                "shape_zyx", "order", "spacing_m_xyz", "spacing_evidence",

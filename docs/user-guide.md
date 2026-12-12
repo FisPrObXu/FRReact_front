@@ -6,7 +6,7 @@ Start with an open project. The [quick start](quick-start.md) covers installatio
 
 ### 1. Inspect orthogonal slices
 
-Browse the XY, XZ, and YZ views before creating a region. Compare structures across planes and confirm orientation against the source geometry.
+Browse the XY, XZ, and YZ views before creating a region. Compare structures across planes and confirm orientation against the source geometry. Use **Slice LUT** to adjust the display. **Sync from Dragonfly** reads the active channel color map when connected. Select **Probe** and click a voxel for its position, intensity, phase and ROI. Right-click to clear the marker or press Esc to exit.
 
 ![Inspect the source in three planes](assets/steps/views.svg)
 
