@@ -1,11 +1,11 @@
-"""FRReact -> Dragonfly session bridge (host side, loaded INSIDE Dragonfly).
+"""FRReact_front -> Dragonfly session bridge (host side, loaded INSIDE Dragonfly).
 
 ONE-STEP LOAD (Dragonfly main window -> Python console), paste exactly one line:
 
-    exec(open(r"<BRIDGE_PATH>", encoding="utf-8").read()); host = start_bridge()
+    import runpy; host = runpy.run_path(r"<BRIDGE_PATH>")["start_bridge"]()
 
 ``<BRIDGE_PATH>`` is printed by ``python -m frreact_workbench.cli dragonfly-bridge-info``.
-After that the FRReact workbench switches from "awaiting host" to "connected" only
+After that the FRReact_front app switches from "awaiting host" to "connected" only
 when it receives a matching handshake response from this host.
 
 Design constraints (enforced here):
@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -28,6 +29,24 @@ from datetime import datetime, timezone
 
 BRIDGE_SCHEMA = "ctpro.dragonfly.bridge/1"
 BRIDGE_VERSION = "1.0.0"
+
+
+def _read_product_version() -> str:
+    """Read the product version without importing the GUI/NumPy package."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        os.pardir, "_version.py")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            match = re.search(r'^PRODUCT_VERSION\s*=\s*["\']([^"\']+)',
+                              handle.read(), re.MULTILINE)
+        if match:
+            return match.group(1)
+    except OSError:
+        pass
+    return "unknown"
+
+
+PRODUCT_VERSION = _read_product_version()
 DEFAULT_ROOT = os.path.abspath(os.path.join(
     os.path.dirname(__file__), os.pardir, os.pardir, "exports", "dragonfly_bridge"))
 POLL_MS = 250
@@ -43,6 +62,7 @@ ALLOWED_ACTIONS = (
     "native_local_otsu", "native_roi_boolean",
     "native_connected_components", "native_roi_to_multiroi",
     "native_export_multiroi", "open_native_tool", "native_tool_status",
+    "channel_lut",
     "diagnostic_create_channel_from_raw", "delete_object", "stop",
 )
 
@@ -164,6 +184,21 @@ def _try_call(obj, names, *args):
             attempts.append({"method": name, "ok": False,
                              "reason": "%s: %s" % (type(exc).__name__, exc)})
     return None, None, attempts
+
+
+def _color_to_rgb(value):
+    if value is None:
+        return None
+    getters = ("getRed", "getGreen", "getBlue")
+    if all(hasattr(value, name) for name in getters):
+        try:
+            return [float(getattr(value, name)()) for name in getters]
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return [float(v) for v in value][:3]
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _vec3_to_xyz(value):
@@ -406,6 +441,7 @@ class DragonflyBridgeHost:
     def _write_startup(self):
         _atomic_write_json(os.path.join(self.exchange_dir, "host", "startup.json"), {
             "schema": BRIDGE_SCHEMA, "token": self.token, "pid": os.getpid(),
+            "product_version": PRODUCT_VERSION,
             "started_at": self.started_at, "bridge_version": BRIDGE_VERSION,
             "bridge_sha256": self._sha, "bridge_path": self._bridge_path,
             "python": sys.version,
@@ -425,7 +461,8 @@ class DragonflyBridgeHost:
         self._timer.setInterval(self.poll_ms)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
-        print("[FRReact bridge] started, exchange=%s pid=%d" % (self.exchange_dir, os.getpid()))
+        print("[FRReact_front v%s bridge] started, exchange=%s pid=%d"
+              % (PRODUCT_VERSION, self.exchange_dir, os.getpid()))
         print("[FRReact bridge] Turns off Dragonfly or executes stop actions automatically.")
         return self
 
@@ -581,6 +618,7 @@ class DragonflyBridgeHost:
             or any("plugin_instance" in c for c in contexts))
         result = {
             "bridge_version": BRIDGE_VERSION,
+            "product_version": PRODUCT_VERSION,
             "bridge_sha256": self._sha,
             "host_kind": self.host_kind,
             "pid": os.getpid(),
@@ -812,6 +850,118 @@ class DragonflyBridgeHost:
                                  last_object_access="selected_channel_info",
                                  last_guid=info.get("guid"))
         return info, attempts + more
+
+    def _action_channel_lut(self, args):
+        """Return the LUT colours Dragonfly currently displays for a Channel.
+
+        A Channel's LUT lives on its visual presenter, not on the data object.
+        We try both the visual and the channel, then sample the LookupTable at
+        normalised positions (or at indices for discrete tables).
+        """
+        modules, attempts = self._ors()
+        guid = args.get("guid")
+        if guid:
+            try:
+                obj = modules["orsObj"](str(guid))
+                attempts.append({"step": "orsObj(guid)", "ok": True})
+            except Exception as exc:  # noqa: BLE001
+                raise BridgeError("object_lookup_failed", str(exc),
+                                  attempts=attempts)
+        else:
+            objects, more = self._selected_objects()
+            attempts.extend(more)
+            if not objects:
+                raise BridgeError("nothing_selected", "No object selected",
+                                  attempts=attempts)
+            obj = objects[0]
+        title, _, a = _try_call(obj, ("getTitle", "getDescription"))
+        attempts.extend(a)
+        visual, visual_method, a = _try_call(obj, ("getVisual",
+                                                    "getVisualChannel"))
+        attempts.extend(a)
+        lut = None
+        lut_method = None
+        lut_owner = None
+        for owner_name, owner in (("visual", visual), ("object", obj)):
+            if owner is None:
+                continue
+            value, method, more = _try_call(
+                owner, ("getLookupTableForAllViews", "getLUTForAllViews",
+                        "getLookupTable"))
+            attempts.extend(more)
+            if value is None:
+                value, method, more = _try_call(
+                    owner, ("getLookupTableForView", "getLUTForView"), None)
+                attempts.extend(more)
+            if value is not None:
+                lut, lut_method, lut_owner = value, method, owner_name
+                break
+        if lut is None:
+            raise BridgeError(
+                "lut_unavailable",
+                "The channel has no readable lookup table. Display it in a view first.",
+                attempts=attempts)
+        lut_title, _, a = _try_call(lut, ("getTitle", "getDescription"))
+        attempts.extend(a)
+        is_discrete, _, a = _try_call(lut, ("getIsDiscrete",))
+        attempts.extend(a)
+        table_size, _, a = _try_call(lut, ("getTableSize",))
+        attempts.extend(a)
+        samples = max(2, min(4096, int(args.get("samples") or 256)))
+        colors = []
+        mode = "position"
+        if bool(is_discrete) and isinstance(table_size, (int, float)) \
+                and int(table_size) >= 2:
+            mode = "index"
+            for i in range(samples):
+                index = int(round(i * (int(table_size) - 1) / float(samples - 1)))
+                color, method, more = _try_call(lut, ("getColorAtIndex",), index)
+                attempts.extend(more)
+                rgb = _color_to_rgb(color)
+                if rgb is not None:
+                    colors.append(rgb)
+        else:
+            for i in range(samples):
+                position = i / float(samples - 1)
+                color, method, more = _try_call(
+                    lut, ("getColorAtPosition", "getColorFromPosition"),
+                    position)
+                attempts.extend(more)
+                rgb = _color_to_rgb(color)
+                if rgb is not None:
+                    colors.append(rgb)
+        if not colors:
+            # Fall back to the control points when direct sampling is absent.
+            count, _, a = _try_call(lut, ("getColorControlPointCount",))
+            attempts.extend(a)
+            for index in range(int(count or 0)):
+                color, method, more = _try_call(
+                    lut, ("getColorControlPointColorLow",), index)
+                attempts.extend(more)
+                rgb = _color_to_rgb(color)
+                if rgb is not None:
+                    colors.append(rgb)
+            mode = "control_points"
+        if not colors:
+            raise BridgeError("lut_sample_failed",
+                              "The lookup table contains no readable colors",
+                              attempts=attempts)
+        self._write_capabilities(object_access_ok=True,
+                                 last_object_access="channel_lut",
+                                 last_guid=str(guid or ""))
+        return {
+            "guid": str(guid or ""),
+            "channel_title": title,
+            "visual_method": visual_method,
+            "lut_owner": lut_owner,
+            "lut_method": lut_method,
+            "lut_title": lut_title,
+            "is_discrete": bool(is_discrete),
+            "table_size": table_size,
+            "sample_mode": mode,
+            "colors": colors,
+            "color_count": len(colors),
+        }, attempts
 
     def _action_create_bbox_roi(self, args):
         modules, attempts = self._ors()
@@ -2090,7 +2240,7 @@ class DragonflyBridgeHost:
                 "raw_path": raw_path, "source_modified": False}, attempts
 
     def _action_delete_object(self, args):
-        """Delete a FRReact-created derived ROI after explicit confirmation.
+        """Delete a FRReact_front-created derived ROI after explicit confirmation.
 
         The action is deliberately narrow: it accepts only ROI-like Dragonfly
         objects and verifies that the GUID is no longer resolvable afterwards.

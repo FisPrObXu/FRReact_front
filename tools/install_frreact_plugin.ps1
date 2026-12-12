@@ -8,6 +8,8 @@ if (-not $PackageRoot) {
     $PackageRoot = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 }
 $PackageRoot = [IO.Path]::GetFullPath($PackageRoot)
+. (Join-Path $PSScriptRoot "product_version.ps1")
+$productVersion = Get-FRReactProductVersion $PackageRoot
 $sourceDir = Join-Path $PackageRoot "frreact_workbench\dragonfly\plugin"
 $sourceBridge = Join-Path $PackageRoot "frreact_workbench\dragonfly\frreact_dragonfly_bridge.py"
 $pluginFiles = @("FRReactBridge.py", "mainform_frreact_bridge.py", "__init__.py")
@@ -36,7 +38,7 @@ if ($dragonflies.Count -eq 0) {
     throw "No Dragonfly* profile found under: $CometRoot`nStart Dragonfly once, then run this installer again."
 }
 
-Write-Host "FRReact plugin source: $sourceDir"
+Write-Host "FRReact_front v$productVersion plugin source: $sourceDir"
 Write-Host "Bridge host:        $sourceBridge"
 Write-Host "Dragonfly profiles: $($dragonflies.Count)"
 $installed = 0
@@ -50,10 +52,17 @@ foreach ($df in $dragonflies) {
     }
     $info = [ordered]@{
         plugin = "FRReact Native Bridge"
+        plugin_folder = "FRReactBridge"
+        platform = "FRReact"
+        package_name = "frreact_workbench"
+        product_version = $productVersion
+        package_version = $productVersion
+        installer_version = $productVersion
+        plugin_version = $productVersion
         package_root = $PackageRoot
         bridge_script = $sourceBridge
         installed_at = (Get-Date).ToString("o")
-        installer = "tools/install_frlbm_plugin.ps1"
+        installer = "tools/install_frreact_plugin.ps1"
     }
     $info | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest "install_info.json") -Encoding UTF8
     Write-Host "Installed: $dest"

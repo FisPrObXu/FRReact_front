@@ -14,11 +14,13 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from ..branding import (COMPONENT_VERSION, PRODUCER_NAME, PRODUCER_PLATFORM,
+                        PRODUCER_PLATFORM_VERSION)
 from . import connectivity as conn
 from . import export as exporter
 from .dataset import DatasetManifest, Volume
 from .hydraulic import HYDRAULIC_DOMAINS, PROVENANCE_NAMES
-from .labels import FLOW_LABELS
+from .labels import FLOW_LABELS, label_counts
 from .roi import ROI, ROISet
 from .pipeline import compute_structure_region
 
@@ -69,7 +71,7 @@ def _png_labels(labels: np.ndarray, model) -> np.ndarray:
 def export_structure_package(out_dir: str, project, *,
                              histogram: Optional[Dict] = None,
                              rois=None,
-                             created_by: str = "frreact_workbench",
+                             created_by: str = PRODUCER_NAME,
                              include_geometry: bool = False) -> Dict:
     if os.path.exists(out_dir):
         raise exporter.ExportError("Export directory already exists, please use a new directory: %s" % out_dir)
@@ -207,8 +209,7 @@ def export_structure_package(out_dir: str, project, *,
         "resampled": False,
         "roi_mask_is_envelope_in_bbox": True,
     })
-    final_label_counts = {int(k): int(v) for k, v in
-                          zip(*np.unique(rock, return_counts=True))}
+    final_label_counts = label_counts(rock)
     roi_voxel_count = int(np.count_nonzero(roi_mask))
     phase_payload = []
     for phase in model.sorted_phases():
@@ -327,6 +328,10 @@ def export_structure_package(out_dir: str, project, *,
         "schema_version": SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "created_by": created_by,
+        "producer_software": PRODUCER_NAME,
+        "producer_software_version": COMPONENT_VERSION,
+        "producer_platform": PRODUCER_PLATFORM,
+        "producer_platform_version": PRODUCER_PLATFORM_VERSION,
         "package_kind": "structure_data_package",
         "flow_parameters_included": False,
         "requires_porosity_or_permeability": False,
@@ -379,6 +384,11 @@ def export_structure_package(out_dir: str, project, *,
         "bundle_id": os.path.basename(os.path.normpath(out_dir)),
         "package_kind": "structure_data_package",
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_by": created_by,
+        "producer_software": PRODUCER_NAME,
+        "producer_software_version": COMPONENT_VERSION,
+        "producer_platform": PRODUCER_PLATFORM,
+        "producer_platform_version": PRODUCER_PLATFORM_VERSION,
         "identity": identity,
         "shape_zyx": list(shape),
         "spacing_m_xyz": [dx, dy, dz],

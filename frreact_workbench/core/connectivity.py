@@ -10,6 +10,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import scipy.ndimage as ndi
 
+from . import gpu_compute
+
 NEIGHBORHOODS = {
     6: ndi.generate_binary_structure(3, 1),
     18: ndi.generate_binary_structure(3, 2),
@@ -24,21 +26,20 @@ def structure(connectivity: int) -> np.ndarray:
     return NEIGHBORHOODS[connectivity]
 
 
-def label_components(mask: np.ndarray, connectivity: int = 6) -> Tuple[np.ndarray, int]:
-    labels, count = ndi.label(np.asarray(mask, dtype=bool), structure=structure(connectivity))
-    return labels, int(count)
+def label_components(mask: np.ndarray, connectivity: int = 6, *,
+                     backend: Optional[str] = None) -> Tuple[np.ndarray, int]:
+    """Connected components (CUDA when available; SciPy reference otherwise)."""
+    structure(connectivity)  # reject unknown neighbourhoods before the GPU call
+    return gpu_compute.label_components(mask, connectivity, backend=backend)
 
 
-def component_stats(mask: np.ndarray, connectivity: int = 6,
-                    top_n: int = 10) -> Dict:
-    mask = np.asarray(mask, dtype=bool)
-    fluid = int(np.count_nonzero(mask))
-    labels, count = label_components(mask, connectivity)
+def _stats_from_labels(labels: np.ndarray, count: int, fluid: int,
+                       connectivity: int, top_n: int) -> Dict:
     if count == 0:
         return {"connectivity": connectivity, "fluid_voxels": 0, "components": 0,
                 "largest_component_voxels": 0, "largest_component_share": 0.0,
                 "top_component_sizes": []}
-    sizes = np.bincount(labels.reshape(-1))
+    sizes = np.bincount(np.asarray(labels).reshape(-1))
     sizes[0] = 0
     order = np.argsort(sizes)[::-1]
     top = [(int(i), int(sizes[i])) for i in order[:top_n] if sizes[i] > 0]
@@ -46,17 +47,23 @@ def component_stats(mask: np.ndarray, connectivity: int = 6,
     return {
         "connectivity": connectivity,
         "fluid_voxels": fluid,
-        "components": count,
+        "components": int(count),
         "largest_component_voxels": largest,
         "largest_component_share": round(largest / float(fluid), 8) if fluid else 0.0,
         "top_component_sizes": top,
     }
 
 
-def spanning_axes(mask: np.ndarray, connectivity: int = 6) -> Dict[str, bool]:
-    """True when ONE component touches both opposite faces of that axis."""
+def component_stats(mask: np.ndarray, connectivity: int = 6,
+                    top_n: int = 10, *,
+                    backend: Optional[str] = None) -> Dict:
     mask = np.asarray(mask, dtype=bool)
-    labels, count = label_components(mask, connectivity)
+    fluid = int(np.count_nonzero(mask))
+    labels, count = label_components(mask, connectivity, backend=backend)
+    return _stats_from_labels(labels, count, fluid, connectivity, top_n)
+
+
+def _spanning_from_labels(labels: np.ndarray, count: int) -> Dict[str, bool]:
     out = {}
     for axis in range(3):
         if count == 0:
@@ -72,6 +79,13 @@ def spanning_axes(mask: np.ndarray, connectivity: int = 6) -> Dict[str, bool]:
     return out
 
 
+def spanning_axes(mask: np.ndarray, connectivity: int = 6, *,
+                  backend: Optional[str] = None) -> Dict[str, bool]:
+    """True when ONE component touches both opposite faces of that axis."""
+    labels, count = label_components(mask, connectivity, backend=backend)
+    return _spanning_from_labels(labels, count)
+
+
 def face_counts(mask: np.ndarray) -> Dict[str, Dict[str, int]]:
     mask = np.asarray(mask, dtype=bool)
     out = {}
@@ -83,18 +97,23 @@ def face_counts(mask: np.ndarray) -> Dict[str, Dict[str, int]]:
     return out
 
 
-def connectivity_report(mask: np.ndarray, spacing_m_xyz: Sequence[float]) -> Dict:
+def connectivity_report(mask: np.ndarray, spacing_m_xyz: Sequence[float], *,
+                        backend: Optional[str] = None) -> Dict:
     mask = np.asarray(mask, dtype=bool)
+    fluid = int(np.count_nonzero(mask))
     report = {
         "shape_zyx": list(mask.shape),
-        "fluid_voxels": int(np.count_nonzero(mask)),
+        "fluid_voxels": fluid,
         "spacing_m_xyz": [float(v) for v in spacing_m_xyz],
         "face_fluid_counts": face_counts(mask),
         "neighborhoods": {},
     }
     for nb in (6, 18, 26):
-        stats = component_stats(mask, nb)
-        stats["spanning"] = spanning_axes(mask, nb)
+        # Label once per neighbourhood: component sizes and face spanning read
+        # the same partition, so the report never depends on two label calls.
+        labels, count = label_components(mask, nb, backend=backend)
+        stats = _stats_from_labels(labels, count, fluid, nb, 10)
+        stats["spanning"] = _spanning_from_labels(labels, count)
         report["neighborhoods"][str(nb)] = stats
     s6 = report["neighborhoods"]["6"]["spanning"]
     s18 = report["neighborhoods"]["18"]["spanning"]
@@ -109,18 +128,17 @@ def connectivity_report(mask: np.ndarray, spacing_m_xyz: Sequence[float]) -> Dic
     return report
 
 
-def distance_map(mask: np.ndarray, spacing_m_xyz: Sequence[float]) -> np.ndarray:
+def distance_map(mask: np.ndarray, spacing_m_xyz: Sequence[float], *,
+                 backend: Optional[str] = None) -> np.ndarray:
     """Euclidean distance (m) from each fluid voxel to the nearest solid voxel."""
-    mask = np.asarray(mask, dtype=bool)
-    if not mask.any():
-        return np.zeros(mask.shape, dtype=np.float32)
     dz, dy, dx = (float(v) for v in spacing_m_xyz)
-    return ndi.distance_transform_edt(mask, sampling=(dz, dy, dx)).astype(np.float32)
+    return gpu_compute.distance_transform(mask, (dz, dy, dx), backend=backend)
 
 
-def local_thickness(mask: np.ndarray, spacing_m_xyz: Sequence[float]) -> np.ndarray:
+def local_thickness(mask: np.ndarray, spacing_m_xyz: Sequence[float], *,
+                    backend: Optional[str] = None) -> np.ndarray:
     """Local pore diameter proxy (2 * distance to wall), in metres."""
-    return (2.0 * distance_map(mask, spacing_m_xyz)).astype(np.float32)
+    return (2.0 * distance_map(mask, spacing_m_xyz, backend=backend)).astype(np.float32)
 
 
 def thickness_summary(thickness: np.ndarray, mask: np.ndarray) -> Dict:

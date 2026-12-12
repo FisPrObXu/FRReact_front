@@ -14,6 +14,8 @@ from typing import Dict, Iterable, List, Optional, Sequence
 
 import numpy as np
 
+from . import gpu_compute
+
 FLOW_LABELS: Dict[int, str] = {
     10: "RESOLVED_VOID",
     20: "HIGH_K_POROUS",
@@ -251,51 +253,51 @@ class RockModel:
 
 def build_rock_labels(gray_block: np.ndarray, roi_mask: np.ndarray,
                       model: RockModel,
-                      spatial_masks: Optional[Dict[int, np.ndarray]] = None
-                      ) -> np.ndarray:
+                      spatial_masks: Optional[Dict[int, np.ndarray]] = None,
+                      *, backend: Optional[str] = None) -> np.ndarray:
     """uint8 rock-phase labels for a block; 0 = outside ROI, 1..N = phase ids.
 
     ``spatial_masks`` are overlays produced by native ROI read-back.  They are
     applied after contiguous gray classes and only inside ``roi_mask``.  This
     keeps arbitrary native 3D ROIs as spatial classes without pretending they
-    are global gray thresholds.
+    are global gray thresholds.  Large integer-CT blocks may use the CUDA path;
+    values are identical to the NumPy reference and fall back automatically.
     """
     model.validate()
     gray = np.asarray(gray_block)
     roi = np.asarray(roi_mask, dtype=bool)
     if gray.shape != roi.shape:
         raise LabelError("The grey mass does not match the shape of the ROI mask: %s vs %s" % (gray.shape, roi.shape))
-    labels = np.zeros(gray.shape, dtype=np.uint8)
-    for phase in model.sorted_phases():
-        if phase.spatial_only:
-            continue
-        sel = roi & (gray >= phase.gray_min) & (gray < phase.gray_max)
-        labels[sel] = np.uint8(phase.phase_id)
+    ranges = [(phase.phase_id, phase.gray_min, phase.gray_max)
+              for phase in model.sorted_phases() if not phase.spatial_only]
+    phase_ids = {p.phase_id for p in model.phases}
+    overlays = []
     for phase_id, mask in (spatial_masks or {}).items():
-        if phase_id not in {p.phase_id for p in model.phases}:
+        if phase_id not in phase_ids:
             raise LabelError("Space mask points to non-existent phase_id = %s" % phase_id)
         m = np.asarray(mask, dtype=bool)
-        if m.shape != labels.shape:
+        if m.shape != gray.shape:
             raise LabelError("Space Category Mask shape = %s does not match label %s"
-                             % (m.shape, labels.shape))
-        labels[m & roi] = np.uint8(phase_id)
-    return labels
+                             % (m.shape, gray.shape))
+        overlays.append((int(phase_id), m))
+    return gpu_compute.rock_phase_labels(gray, roi, ranges, overlays,
+                                         backend=backend)
 
 
-def build_flow_labels(rock_labels: np.ndarray, model: RockModel) -> np.ndarray:
+def build_flow_labels(rock_labels: np.ndarray, model: RockModel, *,
+                      backend: Optional[str] = None) -> np.ndarray:
     """uint8 flow labels from rock labels; 0 stays 0 (outside ROI)."""
     lut = np.zeros(256, dtype=np.uint8)
     for phase in model.phases:
         lut[phase.phase_id] = np.uint8(model.default_flow_for(phase))
-    out = lut[rock_labels]
-    out[rock_labels == 0] = 0
-    return out
+    return gpu_compute.flow_labels_from_rock(rock_labels, lut, backend=backend)
 
 
-def label_counts(labels: np.ndarray) -> Dict[int, int]:
+def label_counts(labels: np.ndarray, *, backend: Optional[str] = None) -> Dict[int, int]:
     if labels.size == 0:
         return {}
-    counts = np.bincount(labels.reshape(-1), minlength=256)
+    counts = gpu_compute.bincount(np.asarray(labels).reshape(-1), minlength=256,
+                                  backend=backend)
     return {int(i): int(c) for i, c in enumerate(counts) if c}
 
 

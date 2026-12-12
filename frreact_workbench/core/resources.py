@@ -1,4 +1,4 @@
-"""Resource budgets for large-volume FRReact operations.
+"""Resource budgets for large-volume FRReact_front operations.
 
 This module replaces arbitrary total-voxel import caps with explicit, measured
 resource budgets.  A budget is a *planning* result, not a scientific limit: if
@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, Optional, Sequence, Tuple
 
 import numpy as np
+
+from ..branding import GPU_PREFERRED_NAME_ENVS
 
 try:  # psutil is optional at import time for the Dragonfly host environment
     import psutil  # type: ignore
@@ -93,21 +95,62 @@ def disk_free_bytes(path: str) -> int:
         return 0
 
 
+GPU_PREFERRED_ENV = GPU_PREFERRED_NAME_ENVS[0]
+
+
+def select_nvml_device(devices: Sequence[Dict], preferred_name: str = "") -> Dict:
+    """Choose the policy GPU from NVML facts (pure, testable without NVML).
+
+    A configured preferred name must match; falling back to another GPU would
+    make the resource budget describe the wrong device.  With no preference the
+    device with the largest memory wins (tie: lowest NVML index).
+    """
+    if not devices:
+        raise ResourceError("No GPU devices are visible")
+    preferred = str(preferred_name or "").strip().lower()
+    if preferred:
+        matches = [d for d in devices if preferred in str(d.get("name", "")).lower()]
+        if not matches:
+            raise ResourceError(
+                "Preferred GPU %r was not found among %s. No other GPU was selected."
+                % (preferred_name, [d.get("name") for d in devices]))
+        return max(matches, key=lambda d: (int(d.get("total_bytes", 0)),
+                                           -int(d.get("index", 0))))
+    return max(devices, key=lambda d: (int(d.get("total_bytes", 0)),
+                                       -int(d.get("index", 0))))
+
+
 def gpu_snapshot() -> Dict:
     """Return measured GPU facts without importing CuPy (which is optional)."""
     info = {"available": False, "name": None, "total_bytes": 0,
-            "free_bytes": 0, "driver": None, "source": "pynvml"}
+            "free_bytes": 0, "driver": None, "source": "pynvml",
+            "index": None, "devices": [], "selection": "unavailable"}
     try:
         import pynvml  # type: ignore
 
         pynvml.nvmlInit()
-        handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-        mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
-        name = pynvml.nvmlDeviceGetName(handle)
-        if isinstance(name, bytes):
-            name = name.decode("utf-8", "replace")
-        info.update({"available": True, "name": str(name),
-                     "total_bytes": int(mem.total), "free_bytes": int(mem.free),
+        devices = []
+        for index in range(int(pynvml.nvmlDeviceGetCount())):
+            handle = pynvml.nvmlDeviceGetHandleByIndex(index)
+            mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
+            name = pynvml.nvmlDeviceGetName(handle)
+            if isinstance(name, bytes):
+                name = name.decode("utf-8", "replace")
+            devices.append({"index": int(index), "name": str(name),
+                            "total_bytes": int(mem.total),
+                            "free_bytes": int(mem.free)})
+        preferred = ""
+        for env_name in GPU_PREFERRED_NAME_ENVS:
+            preferred = str(os.environ.get(env_name, "") or "").strip()
+            if preferred:
+                break
+        selected = select_nvml_device(devices, preferred)
+        info.update({"available": True, "name": selected["name"],
+                     "total_bytes": int(selected["total_bytes"]),
+                     "free_bytes": int(selected["free_bytes"]),
+                     "index": int(selected["index"]),
+                     "devices": devices,
+                     "selection": "preferred" if preferred else "largest_memory",
                      "driver": str(pynvml.nvmlSystemGetDriverVersion())})
         pynvml.nvmlShutdown()
     except Exception as exc:  # noqa: BLE001

@@ -17,6 +17,7 @@ from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import gpu_compute
 from .dataset import DatasetError, DatasetManifest
 from .resources import ChunkPlan, choose_chunk_shape, measure_budget
 from .streaming import write_json_atomic, read_json
@@ -159,28 +160,32 @@ class LinkedChannelVolume:
         return (lo, hi)
 
     def histogram(self, bins: int = 4096, value_range=None, mask_fn=None,
-                  chunk_z: int = 32):
+                  chunk_z: int = 32, *, backend=None):
         lo, hi = (tuple(float(v) for v in value_range) if value_range is not None
                   else self.value_range())
         if not hi > lo:
             hi = lo + 1.0
+        edges = np.linspace(lo, hi, bins + 1)
         counts = np.zeros(bins, dtype=np.int64)
         nz = self.shape[0]
+        chunk_z = gpu_compute.chunk_z_for_gpu(
+            self.shape, chunk_z, backend=backend)
         for z0 in range(0, nz, int(chunk_z)):
             z1 = min(nz, z0 + int(chunk_z))
             block = self.read(z0, z1, 0, self.shape[1], 0, self.shape[2])
+            keep = None
             if mask_fn is not None:
                 keep = np.zeros(block.shape, dtype=bool)
                 for i, z in enumerate(range(z0, z1)):
                     m = mask_fn(z)
                     if m is not None:
                         keep[i] = m
-                block = block[keep]
-            else:
-                block = block.reshape(-1)
+                if not keep.any():
+                    continue
             if block.size:
-                counts += np.histogram(block, bins=bins, range=(lo, hi))[0]
-        return counts, np.linspace(lo, hi, bins + 1)
+                counts += gpu_compute.histogram_counts(block, edges, keep=keep,
+                                                        backend=backend)
+        return counts, edges
 
     def describe(self) -> Dict:
         return {"dataset_id": self.manifest.dataset_id,

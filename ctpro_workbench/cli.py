@@ -1,8 +1,10 @@
-"""Compatibility command and import for existing command-line scripts."""
+"""Compatibility entry point for existing command lines."""
 
 import sys
-from frreact_workbench import cli
 
 if __name__ == "__main__":
-    raise SystemExit(cli.main())
-sys.modules[__name__] = cli
+    import runpy
+    runpy.run_module("frreact_workbench.cli", run_name="__main__")
+else:
+    from frreact_workbench import cli
+    sys.modules[__name__] = cli

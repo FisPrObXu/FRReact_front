@@ -20,15 +20,22 @@ _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _INSTALL_INFO = os.path.join(_PLUGIN_DIR, "install_info.json")
 
 
-def _bridge_script_path():
+def _configuration():
     if os.path.isfile(_INSTALL_INFO):
         with open(_INSTALL_INFO, encoding="utf-8-sig") as handle:
-            return json.load(handle)["bridge_script"]
-    return os.path.abspath(os.path.join(_PLUGIN_DIR, os.pardir,
-                                        "frreact_dragonfly_bridge.py"))
+            return json.load(handle)
+    return {}
 
 
-BRIDGE_SCRIPT = _bridge_script_path()
+_CONFIG = _configuration()
+BRIDGE_SCRIPT = os.path.abspath(
+    os.environ.get("FRREACT_FRONT_BRIDGE_SCRIPT") or _CONFIG.get("bridge_script")
+    or os.path.join(_PLUGIN_DIR, os.pardir, "frreact_dragonfly_bridge.py"))
+PRODUCT_VERSION = _CONFIG.get("product_version")
+if not PRODUCT_VERSION:
+    import runpy
+    source = os.path.join(os.path.dirname(BRIDGE_SCRIPT), os.pardir, "_version.py")
+    PRODUCT_VERSION = runpy.run_path(source)["PRODUCT_VERSION"] if os.path.isfile(source) else "unknown"
 BRIDGE_ROOT = os.path.abspath(os.path.join(os.path.dirname(BRIDGE_SCRIPT),
                                            os.pardir, os.pardir, "exports",
                                            "dragonfly_bridge"))
@@ -42,7 +49,7 @@ ACTION_NAMES = [
     "list_rois", "list_multirois", "native_threshold_roi",
     "native_local_otsu", "native_roi_boolean", "native_connected_components",
     "native_roi_to_multiroi", "native_export_multiroi",
-    "open_native_tool", "native_tool_status",
+    "open_native_tool", "native_tool_status", "channel_lut",
     "diagnostic_create_channel_from_raw", "delete_object", "stop",
 ]
 
@@ -59,6 +66,7 @@ def _create_session(root):
     with open(os.path.join(exchange, "protocol.json"), "x",
               encoding="utf-8") as handle:
         json.dump({"schema": BRIDGE_SCHEMA, "token": token, "direction": "b_to_a",
+                   "product_version": PRODUCT_VERSION,
                    "created_by": "dragonfly_plugin", "created_at": time.time(),
                    "actions": ACTION_NAMES},
                   handle, ensure_ascii=False, indent=1)
@@ -139,8 +147,8 @@ class FRReactBridge(OrsPlugin):
 
     def status_text(self):
         if self.host is None:
-            return ("Bridge not started", self.last_error or "Click Start")
-        return ("Bridge started; waiting for FRReact handshake", self.exchange_dir)
+            return (f"FRReact_front v{PRODUCT_VERSION} | Bridge not started", self.last_error or "Click Start")
+        return (f"FRReact_front v{PRODUCT_VERSION} | Bridge started", self.exchange_dir)
 
     def _append_log(self, text):
         self._log = getattr(self, "_log", [])

@@ -21,6 +21,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..branding import COMPONENT_VERSION, PRODUCER_NAME
 from . import connectivity as conn
 from .labels import FLOW_LABELS, RockModel
 from .roi import ROI
@@ -234,7 +235,7 @@ def export_package(out_dir: str, *, shape_zyx: Sequence[int],
                    maps: Dict[str, np.ndarray],
                    roi_mask: np.ndarray,
                    gray: np.ndarray,
-                   created_by: str = "frreact_workbench") -> Dict:
+                   created_by: str = PRODUCER_NAME) -> Dict:
     """Write the full solver-neutral package and return a summary dict."""
     if os.path.exists(out_dir):
         raise ExportError("Export directory already exists, please use a new directory: %s" % out_dir)
@@ -456,6 +457,8 @@ def export_package(out_dir: str, *, shape_zyx: Sequence[int],
         "schema_version": "1.1",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "created_by": created_by,
+        "producer_software": PRODUCER_NAME,
+        "producer_software_version": COMPONENT_VERSION,
         "array_layout": {
             "axis_order": "ZYX",
             "order": "C",

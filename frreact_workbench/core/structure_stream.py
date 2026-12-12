@@ -17,12 +17,14 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..branding import (COMPONENT_VERSION, PRODUCER_NAME, PRODUCER_PLATFORM,
+                        PRODUCER_PLATFORM_VERSION)
 from . import connectivity as conn
 from . import export as exporter
 from .dataset import Volume
 from .hydraulic import (DOMAIN_IDS, HYDRAULIC_DOMAINS, PROVENANCE_NAMES,
                         flatten_bbox_zyx)
-from .labels import build_rock_labels
+from .labels import build_rock_labels, label_counts
 from .resources import ChunkPlan, choose_chunk_shape, measure_budget, output_capacity_check
 from .streaming import (RawArrayWriter, TaskJournal, read_json, sha256_file,
                         write_json_atomic)
@@ -183,7 +185,7 @@ def export_structure_stream(out_dir: str, project, *, config=None,
                 idx, hyd_prov, plan)
             counts["roi_voxels"] += int(mask.sum())
             counts["pore_candidate_voxels"] += int(pore.sum())
-            for k, v in zip(*np.unique(rock, return_counts=True)):
+            for k, v in label_counts(rock).items():
                 counts["rock_label_counts"][str(int(k))] = (
                     counts["rock_label_counts"].get(str(int(k)), 0) + int(v))
             processed += 1
@@ -237,6 +239,11 @@ def export_structure_stream(out_dir: str, project, *, config=None,
     metadata = {
         "schema_version": SCHEMA_VERSION,
         "created_at": _now(),
+        "created_by": PRODUCER_NAME,
+        "producer_software": PRODUCER_NAME,
+        "producer_software_version": COMPONENT_VERSION,
+        "producer_platform": PRODUCER_PLATFORM,
+        "producer_platform_version": PRODUCER_PLATFORM_VERSION,
         "package_kind": "structure_data_package_streamed",
         "streamed": True,
         "shape_zyx": list(shape),

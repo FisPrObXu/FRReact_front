@@ -14,6 +14,8 @@
 | ROI plane | XY, XZ, or YZ | The start and exclusive end apply to the perpendicular axis. |
 | ROI toolbar | Selection, cube, cuboid | A cube uses equal edge lengths. A cuboid permits independent axis lengths. |
 | Analysis ROI | Up to 64 million voxels | This is separate from whole-channel import. |
+| Slice LUT | Grayscale | Changes the displayed colors without changing voxel values. |
+| Compute backend | `auto`, `cpu` or `gpu` | Auto uses the CPU when CUDA is unavailable. A forced GPU operation reports failure if it cannot run. |
 | 3D display step | 2, range 1–16 | Affects preview resolution. |
 | 3D display opacity | 35%, range 5–100% | Affects volume rendering. |
 | 3D preview limit | 60 million voxels | Reduce the displayed region or raise the preview step if necessary. |

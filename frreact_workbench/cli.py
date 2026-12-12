@@ -1,4 +1,4 @@
-"""Headless/CLI entry points for FRReact v1.3 Workbench."""
+"""Command-line tools for FRReact_front."""
 
 from __future__ import annotations
 
@@ -6,6 +6,12 @@ import argparse
 import json
 import os
 import sys
+
+from .branding import COMPONENT_VERSION
+
+if __name__ == "__main__" and sys.argv[1:] == ["--version"]:
+    print("frreact_workbench", COMPONENT_VERSION)
+    raise SystemExit(0)
 
 import numpy as np
 
@@ -20,6 +26,7 @@ from .core.roi import ROI, ROISet
 from .core.structure_export import export_structure_package
 from .core import backend as backend_probe
 from .core import dragonfly_bridge
+from .core import gpu_compute
 
 
 def _manifest_from_args(args) -> DatasetManifest:
@@ -193,7 +200,8 @@ def cmd_export(args) -> int:
 def cmd_histogram(args) -> int:
     project = Project.load(args.project)
     volume = project.volume()
-    hist = roi_histogram(volume, project.rois, bins=args.bins)
+    hist = roi_histogram(volume, project.rois, bins=args.bins,
+                         backend=getattr(args, "gpu_backend", None))
     rec = recommend(hist, classes=args.classes, gmm_components=args.classes)
     print(json.dumps({"total": hist.total, "gray_range": [hist.lo, hist.hi],
                       "multi_otsu": rec.get("multi_otsu"),
@@ -308,6 +316,7 @@ def cmd_ase_status(args) -> int:
     library = project.model_library()
     store = project.annotation_store()
     print(json.dumps({"project": project.root_dir, "cuda": cupy_status(),
+                      "gpu_acceleration": gpu_compute.status(),
                       "annotations": {"count": len(store.items),
                                       "counts": store.counts()},
                       "active_model": library.active(),
@@ -360,9 +369,18 @@ def cmd_dragonfly_bridge_call(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="frreact_workbench",
-                                     description="FRReact v1.1 Workbench CLI")
+    parser = argparse.ArgumentParser(
+        prog="frreact_workbench",
+        description="FRReact_front v%s — CT structure preparation"
+                    % COMPONENT_VERSION)
+    parser.add_argument("--version", action="version",
+                        version="%(prog)s " + COMPONENT_VERSION)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    def add_gpu_backend_arg(p):
+        p.add_argument("--gpu-backend", choices=["auto", "cpu", "gpu"],
+                       default=None,
+                       help="Compute backend. Defaults to FRREACT_FRONT_GPU_BACKEND or auto.")
 
     def add_dataset_args(p):
         p.add_argument("--raw", required=True)
@@ -397,6 +415,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_example.add_argument("--value-range", nargs=2, type=float, default=None)
     p_example.add_argument("--mark-lowest-void", action="store_true",
                            help="Visible marking of the lowest greyscale as a pore candidate (default unmarked; still unverified)")
+    add_gpu_backend_arg(p_example)
     p_example.set_defaults(func=cmd_example)
 
     p_inspect = sub.add_parser("inspect", help="Print Project Summary")
@@ -407,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--project", required=True)
     p_export.add_argument("--out", required=True)
     p_export.add_argument("--allow-anisotropic-average", action="store_true")
+    add_gpu_backend_arg(p_export)
     p_export.set_defaults(func=cmd_export)
 
     p_struct = sub.add_parser("export-structure", help="Export Structure Data Package (A Master Delivery)")
@@ -416,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
                           help="Export only specified ROI (repeated; default all ROI without hidden display)")
     p_struct.add_argument("--geometry-vti", action="store_true",
                           help="Extra Generate Binary geometry. vti (Default Close, B-end Read RAW)")
+    add_gpu_backend_arg(p_struct)
     p_struct.set_defaults(func=cmd_export_structure)
 
     p_struct_stream = sub.add_parser(
@@ -424,6 +445,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_struct_stream.add_argument("--project", required=True)
     p_struct_stream.add_argument("--out", required=True)
     p_struct_stream.add_argument("--resume", action="store_true")
+    add_gpu_backend_arg(p_struct_stream)
     p_struct_stream.set_defaults(func=cmd_export_structure_stream)
 
     def add_ase_args(p):
@@ -467,6 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument("--project", required=True)
     p_hist.add_argument("--bins", type=int, default=4096)
     p_hist.add_argument("--classes", type=int, default=3)
+    add_gpu_backend_arg(p_hist)
     p_hist.set_defaults(func=cmd_histogram)
 
     p_df = sub.add_parser("dragonfly-probe", help="Dragonfly capability/process/bridge session detection (read-only)")
@@ -491,6 +514,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    backend = getattr(args, "gpu_backend", None)
+    if backend:
+        os.environ["FRREACT_FRONT_GPU_BACKEND"] = str(backend)
+        # Keep the historical variable for external scripts during transition.
+        os.environ.setdefault("CTPRO_GPU_BACKEND", str(backend))
     return args.func(args)
 
 

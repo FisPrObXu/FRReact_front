@@ -1,4 +1,4 @@
-"""Embedded interactive 3-D viewer (VTK / PyVistaQt) for FRReact.
+"""Embedded interactive 3-D viewer (VTK / PyVistaQt) for FRReact_front.
 
 Two layers:
 

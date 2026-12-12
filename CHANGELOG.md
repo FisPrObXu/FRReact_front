@@ -1,5 +1,13 @@
 # Changelog
 
+## FRReact_front 1.0
+
+- Unified the desktop, CLI, exports, installer, documentation and release version.
+- Integrated slice color maps, voxel probes, linked threshold edits and optional GPU computation.
+- Corrected the plugin installer path and preserved the previous Python entry points.
+
+## Historical releases
+
 ## FRReact_front 1.0.2
 
 - Adopted **FRReact** as the product name in the desktop interface, launcher, Dragonfly plugin, and documentation.

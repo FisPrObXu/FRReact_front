@@ -6,6 +6,8 @@ from typing import Dict, Optional, Sequence, Tuple
 import numpy as np
 from scipy import ndimage as ndi
 
+from . import gpu_compute
+
 
 class SelectionError(RuntimeError):
     pass
@@ -19,7 +21,8 @@ def connectivity_structure(connectivity: int):
 
 
 def label_components(mask: np.ndarray, connectivity: int = 26,
-                     max_voxels: Optional[int] = 800_000_000) -> Tuple[np.ndarray, int]:
+                     max_voxels: Optional[int] = 800_000_000, *,
+                     backend: Optional[str] = None) -> Tuple[np.ndarray, int]:
     arr = np.asarray(mask, dtype=bool)
     if arr.ndim != 3:
         raise SelectionError("The connectivity field mask must be 3D ZYX")
@@ -27,7 +30,8 @@ def label_components(mask: np.ndarray, connectivity: int = 26,
         raise SelectionError(
             "%.1f M bodyforms exceeding safety limit %.1f M; please reduce ROI or use a block selection"
             % (arr.size / 1e6, int(max_voxels) / 1e6))
-    labels, count = ndi.label(arr, structure=connectivity_structure(connectivity))
+    connectivity_structure(connectivity)  # validate 6/18/26 before dispatch
+    labels, count = gpu_compute.label_components(arr, connectivity, backend=backend)
     return labels.astype(np.int32, copy=False), int(count)
 
 

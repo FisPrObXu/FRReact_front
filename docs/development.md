@@ -32,7 +32,17 @@ The tests cover raw and linked volumes, region geometry, annotation, hydraulic m
 
 Use `ase-train`, `ase-predict`, `ase-query`, and `ase-status` to train, predict, select uncertain locations, and inspect the current model. Use `export-structure` for the normal structure export and `export-structure-stream` for the resumable path. Each subcommand has its own `--help`.
 
-Optional CUDA features use CuPy. Set `FRREACT_GPU_PREFERRED_NAME` to the exact name of a supported device if it differs from the reference RTX 4070 Ti. Use the application's backend diagnostics to confirm the selected device or CPU fallback. Windows graphics preferences can control which adapter Qt/VTK uses independently of CUDA.
+## Build a release
+
+The component version comes from `frreact_workbench/_version.py`. From a clean checkout, run the following commands in PowerShell. The build includes the checked-in guides and both examples. To refresh the PDF guides after editing the Markdown, use `python -B scripts/render_frreact_docs.py` with Microsoft Edge before committing the documentation.
+
+    .\tools\build_portable_release.ps1 -SkipRuntime -SourceCommit (git rev-parse HEAD)
+
+Use a fresh output folder for each build. The `frreact_front` command and import path use the same implementation as `frreact_workbench`.
+
+## Compute backend
+
+Choose **3D-ASE → GPU activity** to review recent operations. Set `FRREACT_FRONT_GPU_BACKEND` to select auto, cpu or gpu. Optional CUDA features use CuPy. Set `FRREACT_GPU_PREFERRED_NAME` to the exact name of a supported device if it differs from the reference RTX 4070 Ti. Use the application's backend diagnostics to confirm the selected device or CPU fallback. Windows graphics preferences can control which adapter Qt/VTK uses independently of CUDA.
 
 ![Check the selected compute backend](assets/steps/gpu-choice.svg)
 

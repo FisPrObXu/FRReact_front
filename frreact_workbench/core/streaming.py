@@ -21,6 +21,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..branding import COMPONENT_VERSION
 from .dataset import DatasetManifest, Volume
 from .resources import ChunkPlan, ResourceError
 
@@ -151,6 +152,7 @@ class TaskJournal:
         self.updated_at = now_iso()
         write_json_atomic(self.path, {
             "schema": "ctpro.task_journal/1",
+            "product_version": COMPONENT_VERSION,
             "run_id": self.run_id,
             "status": self.status,
             "started_at": self.started_at,

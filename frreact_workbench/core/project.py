@@ -11,14 +11,18 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from ..branding import (COMPONENT_VERSION, LEGACY_PACKAGE_NAME,
+                        PRODUCER_NAME, PRODUCER_PLATFORM,
+                        PRODUCER_PLATFORM_VERSION)
 from .dataset import DatasetManifest, Volume
 from .flow import FlowAssignment
 from .labels import RockModel
 from .roi import ROI, ROISet
 
 SCHEMA_VERSION = "1.1"
-APP_NAME = "frreact_workbench"
-APP_VERSION = "1.5.0"
+APP_NAME = PRODUCER_NAME
+APP_NAME_LEGACY = LEGACY_PACKAGE_NAME  # old projects keep app.name=ctpro_workbench
+APP_VERSION = COMPONENT_VERSION
 
 
 class ProjectError(RuntimeError):
@@ -164,7 +168,10 @@ class Project:
             "name": self.name,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
-            "app": {"name": APP_NAME, "version": APP_VERSION},
+            "app": {"name": APP_NAME, "version": APP_VERSION,
+                    "platform": PRODUCER_PLATFORM,
+                    "platform_version": PRODUCER_PLATFORM_VERSION,
+                    "legacy_name": APP_NAME_LEGACY},
             "dataset": {"manifest": "dataset/dataset_manifest.json"},
             "rois": {"dir": "roi", "files": roi_files,
                      "z_convention": "half_open[z_start,z_end)"},

@@ -101,7 +101,7 @@ def running_app_pids(timeout: float = 20.0):
     try:
         proc = subprocess.run(
             ["tasklist", "/FI", "IMAGENAME eq Dragonfly.exe", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=timeout, creationflags=flags)
+            capture_output=True, text=True, errors="replace", timeout=timeout, creationflags=flags)
     except (OSError, subprocess.SubprocessError) as exc:  # noqa: BLE001
         return [], str(exc)
     pids: List[int] = []
@@ -269,7 +269,7 @@ def probe(install_dir: Optional[str] = None,
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:
                 proc = subprocess.run([python, "-c", IMPORT_PROBE_CODE],
-                                      capture_output=True, text=True, timeout=timeout,
+                                      capture_output=True, text=True, errors="replace", timeout=timeout,
                                       creationflags=flags, env=probe_env(install))
                 marker = "FRREACT_PROBE_JSON:"
                 for line in proc.stdout.splitlines():

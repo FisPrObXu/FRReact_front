@@ -227,10 +227,8 @@ def _gpu_features(cp, gray: np.ndarray, config: FeatureConfig,
         names += ["hessian_eigenvalue_1", "hessian_eigenvalue_2",
                   "hessian_eigenvalue_3"]
     if config.include_entropy:
-        # CuPy entropy is deliberately not guessed; use the CPU implementation
-        # for this optional feature to keep values comparable.
-        features.append(cp.asarray(_local_entropy(
-            cp.asnumpy(arr), config.window_voxels_zyx(spacing_m_xyz))))
+        features.append(_gpu_local_entropy(
+            cp, arr, config.window_voxels_zyx(spacing_m_xyz)))
         names.append("local_entropy")
     stack = cp.stack(features, axis=0).astype(cp.float32)
     if config.standardize:
@@ -269,6 +267,24 @@ def _local_entropy(arr: np.ndarray, window: Sequence[float], bins: int = 16) -> 
     return (-np.sum(p * np.log(p), axis=0)).astype(np.float32)
 
 
+def _gpu_local_entropy(cp, arr, window: Sequence[float], bins: int = 16):
+    """GPU equivalent of :func:`_local_entropy` for one float32 block."""
+    from cupyx.scipy import ndimage as cndi
+
+    lo, hi = np.percentile(cp.asnumpy(arr), [0.5, 99.5])
+    if hi <= lo:
+        return cp.zeros(arr.shape, dtype=cp.float32)
+    span = cp.float32(float(hi) - float(lo))
+    q = cp.clip((arr - cp.float32(float(lo))) / span, 0, 1)
+    levels = cp.minimum((q * cp.float32(bins)).astype(cp.int16), bins - 1)
+    size = tuple(max(1, int(round(float(v)))) for v in window)
+    probs = [cndi.uniform_filter((levels == level).astype(cp.float32),
+                                 size=size, mode="nearest")
+             for level in range(bins)]
+    p = cp.clip(cp.stack(probs, axis=0), 1e-12, 1.0)
+    return (-cp.sum(p * cp.log(p), axis=0)).astype(cp.float32)
+
+
 def extract_features(gray: np.ndarray, spacing_m_xyz: Sequence[float],
                      config: Optional[FeatureConfig] = None,
                      backend: str = "auto",
@@ -296,6 +312,8 @@ def extract_features(gray: np.ndarray, spacing_m_xyz: Sequence[float],
             try:
                 stack, names = _gpu_features(cp, arr, cfg, spacing_m_xyz)
                 info["backend"] = "cupy"
+                from ..core import gpu_compute
+                gpu_compute.note_backend("multiscale_features", "gpu")
                 return stack, names, info
             except Exception as exc:  # noqa: BLE001
                 if requested != "auto" or not allow_cpu_fallback:
@@ -309,4 +327,6 @@ def extract_features(gray: np.ndarray, spacing_m_xyz: Sequence[float],
             info["fallback"] = True
             info["warning"] = "CUDA/CuPy not available, use CPU"
     stack, names = _cpu_features(arr, cfg, spacing_m_xyz)
+    from ..core import gpu_compute
+    gpu_compute.note_backend("multiscale_features", "cpu", info.get("warning"))
     return stack, names, info

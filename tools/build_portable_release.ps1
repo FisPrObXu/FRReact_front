@@ -2,7 +2,8 @@ param(
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "generated"),
     [string]$PythonBase = "C:\Program Files\Dragonfly\Python_env",
-    [string]$Version = "v1.0.2",
+    [string]$Version = "",
+    [ValidatePattern("^[0-9a-f]{40}$")][string]$SourceCommit,
     [string]$Stamp = (Get-Date -Format "yyyyMMdd"),
     [switch]$SkipRuntime,
     [switch]$SkipSmoke
@@ -26,6 +27,15 @@ function Copy-IfExists([string]$From, [string]$To) {
 
 $SourceRoot = [IO.Path]::GetFullPath($SourceRoot)
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
+. (Join-Path $PSScriptRoot "product_version.ps1")
+$productVersion = Get-FRReactProductVersion $SourceRoot
+if ($Version -and $Version -notin @($productVersion, "v$productVersion")) {
+    Fail "Version does not match the product source."
+}
+$tag = "v$productVersion"
+$asset = "FRReact_front-$tag.zip"
+$zipPath = Join-Path $OutputDir $asset
+if (Test-Path -LiteralPath $zipPath) { Fail "Output already exists: $zipPath" }
 if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot "frreact_workbench\__main__.py"))) {
     Fail "SourceRoot does not look like the FRReact project: $SourceRoot"
 }
@@ -39,13 +49,13 @@ New-Item -ItemType Directory -Path $pkg -Force | Out-Null
 
 Write-Host "Build stage: $stage"
 Write-Host "1/6 Copy source and documentation"
-foreach ($name in @("frreact_workbench", "ctpro_workbench", "scripts", "tests", "docs", "examples")) {
+foreach ($name in @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs", "examples")) {
     Copy-Tree (Join-Path $SourceRoot $name) (Join-Path $pkg $name) @("__pycache__", ".pytest_cache")
 }
 foreach ($name in @("README.md", "CHANGELOG.md", "requirements.txt",
                      "requirements.lock.txt", "run_workbench.cmd", "pytest.ini",
                      "Start_FRReact.cmd", "Install_FRReact_Plugin.cmd", "RELEASE_NOTES.md", "DATA_NOTES.md")) {
-    Copy-IfExists (Join-Path $SourceRoot $name) (Join-Path $pkg $name)
+    Copy-Item -LiteralPath (Join-Path $SourceRoot $name) -Destination (Join-Path $pkg $name)
 }
 Get-ChildItem -LiteralPath $SourceRoot -File -Filter "*.cmd" -ErrorAction SilentlyContinue |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $pkg $_.Name) -Force }
@@ -55,19 +65,29 @@ Copy-Tree (Join-Path $SourceRoot "tools") (Join-Path $pkg "tools") @("__pycache_
 $pluginReady = Join-Path $pkg "tools\FRReactBridge"
 New-Item -ItemType Directory -Path $pluginReady -Force | Out-Null
 foreach ($name in @("FRReactBridge.py", "mainform_frreact_bridge.py", "__init__.py")) {
-    Copy-IfExists (Join-Path $SourceRoot "frreact_workbench\dragonfly\plugin\$name") (Join-Path $pluginReady $name)
+    Copy-Item -LiteralPath (Join-Path $SourceRoot "frreact_workbench\dragonfly\plugin\$name") -Destination (Join-Path $pluginReady $name) -Force
 }
 $exports = Join-Path $pkg "exports\dragonfly_bridge"
 New-Item -ItemType Directory -Path $exports -Force | Out-Null
-@"
-FRReact file bridge exchange directory.
+Copy-Item -LiteralPath (Join-Path $SourceRoot "exports\dragonfly_bridge\README.txt") -Destination $exports
+foreach ($name in @("tools\install_frreact_plugin.ps1", "tools\product_version.ps1",
+                    "frreact_workbench\dragonfly\frreact_dragonfly_bridge.py",
+                    "run_frreact_front.cmd", "Install_FRReact_front_Plugin.cmd")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $pkg $name) -PathType Leaf)) {
+        Fail "Missing package entry: $name"
+    }
+}
+$builtAt = (Get-Date).ToString("o")
+$build = [ordered]@{
+    build_id = if ($SourceCommit) { $SourceCommit } else { $tag }
+    built_at = $builtAt
+    source = if ($SourceCommit) { "git" } else { "local build" }
+    product_version = $productVersion
+}
+$build | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $pkg "frreact_workbench\build_info.json") -Encoding UTF8
 
-Created automatically by FRReact Native Bridge and frreact_workbench.
-The host writes only below this directory; do not place source data here.
-"@ | Set-Content -LiteralPath (Join-Path $exports "README.txt") -Encoding UTF8
-
+Write-Host "3/6 Prepare runtime"
 if (-not $SkipRuntime) {
-    Write-Host "4/8 Build portable Python runtime"
     $rt = Join-Path $pkg "runtime"
     New-Item -ItemType Directory -Path $rt -Force | Out-Null
     $rootFiles = Get-ChildItem -LiteralPath $PythonBase -File | Where-Object {
@@ -109,18 +129,23 @@ if (-not $SkipRuntime) {
 $fileList = @(Get-ChildItem -LiteralPath $pkg -Recurse -File)
 $totalBytes = ($fileList | Measure-Object Length -Sum).Sum
 $manifest = [ordered]@{
-    product = "FRReact"
+    product = "FRReact_front"
+    platform = "FRReact"
     description_en = "Fluid$([char]0x2013)Rock Reactive Transport Simulator"
-    package_version = $Version
-    built_at = (Get-Date).ToString("o")
-    runtime = if ($SkipRuntime) { "excluded" } else { "bundled Python 3.10.13" }
+    product_version = $productVersion
+    package_version = $productVersion
+    release_tag = $tag
+    release_asset_name = $asset
+    source_commit = $SourceCommit
+    built_at = $builtAt
+    runtime = if ($SkipRuntime) { "excluded" } else { "bundled" }
     runtime_version = $runtimeVersion
-    included = @("frreact_workbench", "ctpro_workbench", "scripts", "tests", "docs", "examples", "exports", "tools") + $(if (-not $SkipRuntime) { @("runtime") })
-    excluded = @("projects (all sample RAW data)", "results", "dragonfly_import",
+    included = @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs", "examples", "exports", "tools") + $(if (-not $SkipRuntime) { @("runtime") })
+    excluded = @("external projects", "results", "dragonfly_import",
                  ".venv", ".pytest_cache", "large multiroi_ui_project_* scratch projects")
-    file_count = $fileList.Count
-    uncompressed_bytes = [int64]$totalBytes
-    uncompressed_gib = [math]::Round($totalBytes / 1GB, 2)
+    payload_file_count = $fileList.Count
+    payload_bytes = [int64]$totalBytes
+    payload_gib = [math]::Round($totalBytes / 1GB, 2)
     launch = "Start_FRReact.cmd"
     plugin_install = "Install_FRReact_Plugin.cmd"
     bridge_exchange = "FRReact_front/exports/dragonfly_bridge"
@@ -139,7 +164,7 @@ if (-not $SkipSmoke) {
         $env:QT_QPA_PLATFORM = "offscreen"
         Push-Location $pkg
         try {
-            & (Join-Path $pkg "runtime\python.exe") -c "import sys; print(sys.version); import numpy, scipy, skimage, PySide6, vtkmodules, pyvista; from frreact_workbench.gui.main_window import WorkbenchWindow; print('RUNTIME_SMOKE_OK')"
+            & (Join-Path $pkg "runtime\python.exe") -B -c "import sys; print(sys.version); import numpy, scipy, skimage, PySide6, vtkmodules, pyvista; from frreact_workbench.gui.main_window import WorkbenchWindow; print('RUNTIME_SMOKE_OK')"
             if ($LASTEXITCODE -ne 0) { Fail "Portable runtime import smoke test failed." }
         } finally {
             Pop-Location
@@ -152,13 +177,6 @@ if (-not $SkipSmoke) {
 }
 
 Write-Host "6/6 Compress package"
-$zipPath = Join-Path $OutputDir ("FRReact_front-{0}-portable-{1}.zip" -f $Version, $Stamp)
-$base = [IO.Path]::GetFileNameWithoutExtension($zipPath)
-$suffix = 1
-while (Test-Path -LiteralPath $zipPath) {
-    $suffix++
-    $zipPath = Join-Path $OutputDir ("{0}_{1}.zip" -f $base, $suffix)
-}
 Push-Location $stage
 try {
     & tar.exe -a -c -f $zipPath FRReact_front

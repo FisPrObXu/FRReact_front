@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import html
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import urljoin
 from pathlib import Path
 
 EDGE_CANDIDATES = [
@@ -25,8 +27,8 @@ EDGE_CANDIDATES = [
 CSS = """
 @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
 * { box-sizing: border-box; }
-body { font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
-       font-size: 10.3pt; line-height: 1.62; color: #1b1b1b; margin: 0; }
+body { font-family: "Segoe UI", Arial, sans-serif;
+       font-size: 10.5pt; line-height: 1.42; color: #1b1b1b; margin: 0; }
 .cover { height: 250mm; display: flex; flex-direction: column;
          justify-content: center; page-break-after: always; padding: 16mm; }
 .cover .kicker { font-size: 13pt; color: #1d5c87; letter-spacing: 1px; }
@@ -42,7 +44,7 @@ h1 { font-size: 21pt; color: #12344d; border-bottom: 2px solid #1d5c87;
 h1:first-of-type { page-break-before: auto; }
 h2 { font-size: 15pt; color: #16496b; margin: 7mm 0 3mm; page-break-after: avoid; }
 h3 { font-size: 12.2pt; color: #245c7d; margin: 5mm 0 2mm; page-break-after: avoid; }
-p { margin: 0 0 2.4mm; text-align: justify; }
+p { margin: 0 0 2.4mm; text-align: left; }
 ul, ol { margin: 0 0 3mm 0; padding-left: 7mm; }
 li { margin: 0.6mm 0; }
 blockquote { margin: 3mm 0; padding: 2.5mm 4mm; background: #f3f7fa;
@@ -54,7 +56,7 @@ pre { background: #f5f7f9; border: 1px solid #d8e0e5; border-radius: 3px;
       font-size: 8.6pt; line-height: 1.45; page-break-inside: avoid; }
 pre code { background: transparent; padding: 0; font-size: 8.6pt; }
 table { width: 100%; border-collapse: collapse; margin: 2.5mm 0 4mm;
-        font-size: 8.5pt; line-height: 1.45; page-break-inside: auto; }
+        font-size: 8.8pt; line-height: 1.35; page-break-inside: auto; }
 thead { display: table-header-group; }
 tr { page-break-inside: avoid; }
 th { background: #e8eff4; color: #12344d; text-align: left; font-weight: 700;
@@ -62,6 +64,13 @@ th { background: #e8eff4; color: #12344d; text-align: left; font-weight: 700;
 td { border: 0.6pt solid #c9d5dd; padding: 1.4mm 1.8mm; vertical-align: top; }
 figure { margin: 4mm 0 5mm; text-align: center; page-break-inside: avoid; }
 figure img { max-width: 100%; max-height: 150mm; border: 0.6pt solid #c9d5dd; }
+p, li, pre, td { overflow-wrap: anywhere; }
+figure { break-before: avoid; }
+.step, table { break-inside: avoid; }
+@page { @bottom-right { content: counter(page); font: 9pt "Segoe UI"; color: #455a64; } }
+@page :first { @bottom-right { content: none; } }
+figure img { width: 100%; object-fit: contain; }
+figure img[src$=".png"] { width: 42mm; }
 figcaption { font-size: 8.8pt; color: #526773; margin-top: 1.5mm; }
 a { color: #145d8a; text-decoration: none; }
 hr { border: none; border-top: 0.8pt solid #c9d5dd; margin: 5mm 0; }
@@ -98,7 +107,7 @@ def inline(text: str) -> str:
     )
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
-    for index, token in enumerate(tokens):
+    for index, token in reversed(list(enumerate(tokens))):
         text = text.replace(f"\x00{index}\x00", token)
     return text
 
@@ -246,23 +255,29 @@ def build_html(markdown_path: Path, title: str, subtitle: str) -> str:
     body = convert(markdown_path.read_text(encoding="utf-8"))
     # The first H1 is replaced by the cover title.
     body = re.sub(r"<h1>.*?</h1>", "", body, count=1, flags=re.S)
+    body = re.sub(r"(<h3>.*?)(?=<h[23]>|\Z)", r'<section class="step">\1</section>',
+                  body, flags=re.S)
+    version = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                 "frreact_workbench" / "_version.py"))["PRODUCT_VERSION"]
+    base = f"https://github.com/FisPrObXu/FRReact_front/blob/v{version}/docs/"
+    body = re.sub(r'href="([^"]+)"', lambda m: f'href="{urljoin(base, m[1])}"', body)
     cover = f"""
 <div class="cover">
-  < div class = ”kicker ” > FRReact </ div >
+  <div class="kicker">FRReact</div>
   <div class="rule"></div>
   <h1>{html.escape(title)}</h1>
   <div class="subtitle">{html.escape(subtitle)}</div>
   <div class="meta">
-    Fluid–Rock Reactive Transport Simulator < br >
-    Applicable environment: Windows 10/11 Dragonfly 2025.1< br >
-    Document dates: 2026-11-09
+    Fluid–Rock Reactive Transport Simulator<br>
+    Windows desktop edition
   </div>
-  < div class =” notice ”’The manual describes CT attenuation classes and pore candidates. Mineral identity requires independent evidence.</ div >
+  <div class="notice">CT attenuation classes describe image intensity. Use independent
+  evidence to identify minerals and review pore candidates before modeling flow.</div>
 </div>
 """
     return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<title>{html.escape(title)}</title><style>{CSS}</style></head>
+<html lang="en"><head><meta charset="utf-8">
+<title>{html.escape(subtitle)} | {html.escape(title)}</title><style>{CSS}</style></head>
 <body>{cover}{body}</body></html>
 """
 
@@ -279,16 +294,18 @@ def find_edge() -> Path:
 
 def render_pdf(html_path: Path, pdf_path: Path) -> None:
     edge = find_edge()
-    with tempfile.TemporaryDirectory(prefix="frreact_edge_") as profile:
+    with tempfile.TemporaryDirectory(prefix="frreact_edge_", ignore_cleanup_errors=True) as profile:
+        temp_pdf = Path(profile) / "output.pdf"
         command = [
             str(edge),
             "--headless=new",
             "--disable-gpu",
+            "--disable-background-networking",
             "--no-first-run",
             "--no-default-browser-check",
             f"--user-data-dir={profile}",
             "--no-pdf-header-footer",
-            f"--print-to-pdf={pdf_path}",
+            f"--print-to-pdf={temp_pdf}",
             html_path.resolve().as_uri(),
         ]
         result = subprocess.run(
@@ -299,10 +316,10 @@ def render_pdf(html_path: Path, pdf_path: Path) -> None:
             errors="replace",
             timeout=180,
         )
-    if result.returncode != 0 or not pdf_path.is_file():
-        raise RuntimeError(
-            f"Edge PDF failed: rc={result.returncode}\nstdout={result.stdout}\nstderr={result.stderr}"
-        )
+        if result.returncode == 0 and temp_pdf.is_file():
+            shutil.copyfile(temp_pdf, pdf_path)
+            return
+    raise RuntimeError(f"Edge PDF failed ({result.returncode}): {result.stderr}")
 
 
 def main() -> int:
