@@ -118,16 +118,22 @@ def test_gui_export_and_package(app, tmp_path, demo_project, synthetic_volume, m
                     reason="Example item does not exist")
 def test_legacy_supplement_links_frozen_package(tmp_path):
     doc = ident.build_supplement(EXAMPLE, os.path.join(EXAMPLE, "structure_export"))
-    assert doc["identity"]["sample_id"] == "example2"
+    assert "55R" in doc["identity"]["sample_id"]
     assert doc["identity"]["sample_id_source"] == "dataset_id_fallback"
-    assert doc["identity"]["dataset_id"] == "example2"
+    assert doc["identity"]["dataset_id"] == (
+        "55R-1W109-111_z800-960_y800-960_x170-330")
     assert doc["identity"]["dataset_id_is_generic_default"] is False
     assert doc["identity"]["project_id"].startswith("proj_")
-    assert len(doc["identity"]["roi_ids"]) == 1
-    assert doc["identity"]["source_index"]["bbox_zyx_half_open"] == [[936, 1064],
-                                                                     [1015, 1143],
-                                                                     [428, 556]]
-    assert doc["package"]["identity_embedded_in_package"] is None
+    assert doc["identity"]["roi_ids"] == ["roi_55r_crack_rect",
+                                           "roi_55r_inclusion_ring"]
+    assert doc["identity"]["source_index"]["bbox_zyx_half_open"] == [[28, 118],
+                                                                     [30, 120],
+                                                                     [18, 148]]
+    embedded = doc["package"]["identity_embedded_in_package"]
+    assert isinstance(embedded, dict)
+    assert embedded["sample_id"] == doc["identity"]["sample_id"]
+    assert embedded["dataset_id"] == doc["identity"]["dataset_id"]
+    assert embedded["roi_ids"] == doc["identity"]["roi_ids"]
     assert "same window in the original volume" in doc["association_note"]
     sys.argv = ["x", "--project", EXAMPLE, "--package",
                 os.path.join(EXAMPLE, "structure_export"),

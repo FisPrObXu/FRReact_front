@@ -5,7 +5,6 @@ import os
 import numpy as np
 import pytest
 
-from frreact_workbench.ase.annotations import AnnotationRegion, AnnotationStore
 from frreact_workbench.core.dataset import Volume
 from frreact_workbench.core.flow import default_regions
 from frreact_workbench.core.hydraulic import flatten_bbox_zyx
@@ -112,7 +111,7 @@ def test_repeated_delete_is_safe_and_does_not_touch_remaining(demo_project):
                           project.hydraulic_map().labels_for_bbox(bbox))
 
 
-def test_delete_all_rois_clears_exclusive_codes_and_annotation_training_source(demo_project):
+def test_delete_all_rois_clears_exclusive_codes(demo_project):
     project = _add_overlap_project(demo_project)
     region = _region(project)
     bbox = flatten_bbox_zyx(region["bbox_zyx_half_open"])
@@ -121,10 +120,6 @@ def test_delete_all_rois_clears_exclusive_codes_and_annotation_training_source(d
     codes = project.hydraulic_map().ensure_codes()
     codes[0, 0, 0] = 4  # deliberately outside every ROI / assignment bbox
     codes.flush()
-    store = AnnotationStore(project.annotations_file, project.dataset_manifest.shape)
-    store.add_region(AnnotationRegion(
-        region_id="reg_r1", label="manual", plane="XY", bbox_zyx=list(bbox),
-        runs=[[0, 0, 0, 1]], class_id=1, source_roi_ids=["r1"]))
     project.save()
     result = delete_rois(project, ["r1", "r2"], save=True)
     assert result["deleted_roi_ids"] == ["r1", "r2"]
@@ -134,9 +129,9 @@ def test_delete_all_rois_clears_exclusive_codes_and_annotation_training_source(d
     assert project.hydraulic_map().ensure_codes()[0, 0, 0] == 0
     reopened = Project.load(project.root_dir)
     assert len(reopened.rois) == 0
-    assert reopened.annotation_store().regions == []
     assert not os.path.isfile(os.path.join(project.roi_dir, "r1.json"))
     assert not os.path.isfile(os.path.join(project.roi_dir, "r2.json"))
+    assert not os.path.isdir(os.path.join(project.root_dir, "annotations"))
 
 
 def test_cleanup_clears_only_voxels_outside_all_current_rois(demo_project):

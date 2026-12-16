@@ -91,10 +91,6 @@ class Project:
         return os.path.join(self.root_dir, "export")
 
     @property
-    def annotations_file(self) -> str:
-        return os.path.join(self.root_dir, "annotations", "annotations.jsonl")
-
-    @property
     def hydraulic_codes_file(self) -> str:
         return os.path.join(self.rock_model_dir, "hydraulic_domain_codes.uint8.raw")
 
@@ -119,10 +115,6 @@ class Project:
     def ase_runs_dir(self) -> str:
         return os.path.join(self.root_dir, "ase_runs")
 
-    def annotation_store(self):
-        from ..ase.annotations import AnnotationStore
-        return AnnotationStore(self.annotations_file, self.dataset_manifest.shape)
-
     def model_library(self):
         from ..ase.model_store import ModelLibrary
         return ModelLibrary(self.root_dir)
@@ -133,7 +125,6 @@ class Project:
         os.makedirs(self.root_dir, exist_ok=True)
         os.makedirs(self.roi_dir, exist_ok=True)
         os.makedirs(self.rock_model_dir, exist_ok=True)
-        os.makedirs(os.path.dirname(self.annotations_file), exist_ok=True)
         os.makedirs(self.models_dir, exist_ok=True)
         os.makedirs(self.ase_runs_dir, exist_ok=True)
         self.dataset_manifest.save(self.dataset_file)
@@ -190,7 +181,6 @@ class Project:
             },
             "export": {"dir": "export"},
             "ase": {
-                "annotations": "annotations/annotations.jsonl",
                 "models": "models",
                 "runs": "ase_runs",
                 "status": "available",
@@ -255,8 +245,7 @@ class Project:
                    export_records=doc.get("export_records", []),
                    view3d=doc.get("view3d", {}) or {},
                    notes=doc.get("notes", ""),
-                   unsupported_features=[f for f in doc.get("unsupported_features", [])
-                                         if f != "random_forest_gui_training"])
+                   unsupported_features=doc.get("unsupported_features", []))
 
     # -- derived data ----------------------------------------------------
     def save_rock_model_arrays(self, arrays: Dict[str, np.ndarray]) -> List[str]:

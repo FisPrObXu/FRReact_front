@@ -217,10 +217,21 @@ def test_three_d_tab_is_always_present(app, demo_project, synthetic_volume, monk
     assert window.tabs.currentIndex() == window.preview_tab_index
     assert window.viewer3d is not None
     assert window.view3d_model is not None
-    # ROI_A spans z[1,10) y[3,15) x[2,12) -> bbox shape (9, 12, 10)
-    assert window.view3d_model.shape == (9, 12, 10)
+    # No ROI selected yet: the 3D preview targets the full sample rather
+    # than the bounding box of an unselected ROI.
+    assert window.view3d_model.shape == (12, 20, 16)
+    assert window.view3d_auto_crop is True
     status = window.preview_status.text()
+    assert "Full sample" in status
     assert "3D rendering not available" in status or "Physical scope" in status
+    # Selecting ROI_A (z[1,10) y[3,15) x[2,12)) switches the target and bbox.
+    roi_item = window.roi_list.item(0)
+    roi_item.setSelected(True)
+    window.roi_list.setCurrentItem(roi_item)
+    app.processEvents()
+    assert window.view3d_model.shape == (9, 12, 10)
+    assert window.view3d_auto_crop is False
+    assert "Preview target:" in status or "ROI_A" in window.preview_status.text()
     window.close()
 
 

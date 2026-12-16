@@ -257,28 +257,6 @@ def _ase_config_from_args(args):
         workers=int(getattr(args, "workers", 1)))
 
 
-def cmd_ase_train(args) -> int:
-    from .ase.pipeline import train_from_annotations
-    project = Project.load(args.project)
-    store = project.annotation_store()
-    if len(store.items) < 2:
-        raise SystemExit("Insufficient labelling; at least two labels are required (recommended for multiple space blocks per class)")
-    cfg = _ase_config_from_args(args)
-    result = train_from_annotations(project.volume(), store, cfg)
-    library = project.model_library()
-    published = library.publish(result["model"], config=cfg.to_dict(),
-                                metrics=result["metrics"],
-                                keep_previous=not args.no_previous)
-    print(json.dumps({"active_model": published,
-                      "samples": result["samples"],
-                      "split_counts": result["split_counts"],
-                      "metrics": result["metrics"],
-                      "backend": result["backend_info"],
-                      "note": "The category is an algorithm candidate; the indicator is not a mineral or permeability validation."},
-                     ensure_ascii=False, indent=2))
-    return 0
-
-
 def cmd_ase_predict(args) -> int:
     from .ase.pipeline import predict_volume
     project = Project.load(args.project)
@@ -314,11 +292,8 @@ def cmd_ase_status(args) -> int:
     from .ase.gpu import cupy_status
     project = Project.load(args.project)
     library = project.model_library()
-    store = project.annotation_store()
     print(json.dumps({"project": project.root_dir, "cuda": cupy_status(),
                       "gpu_acceleration": gpu_compute.status(),
-                      "annotations": {"count": len(store.items),
-                                      "counts": store.counts()},
                       "active_model": library.active(),
                       "versions": library.list_versions()},
                      ensure_ascii=False, indent=2))
@@ -461,12 +436,6 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--workers", type=int, default=1,
                        help="CPU feature/projection worker number; GPU always single device flow")
 
-    p_ase_train = sub.add_parser("ase-train", help="3D multiscale random forest")
-    add_ase_args(p_ase_train)
-    p_ase_train.add_argument("--no-previous", action="store_true",
-                             help="Only active models will be retained, and no previous version of checkpoint will be retained")
-    p_ase_train.set_defaults(func=cmd_ase_train)
-
     p_ase_pred = sub.add_parser("ase-predict", help="Predict Classes and Uncertainty")
     add_ase_args(p_ase_pred)
     p_ase_pred.add_argument("--out", default=None)
@@ -481,7 +450,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ase_query.add_argument("--out", default=None)
     p_ase_query.set_defaults(func=cmd_ase_query)
 
-    p_ase_status = sub.add_parser("ase-status", help="Check CUDA, label and active model")
+    p_ase_status = sub.add_parser("ase-status", help="Check CUDA and active model")
     p_ase_status.add_argument("--project", required=True)
     p_ase_status.set_defaults(func=cmd_ase_status)
 
@@ -512,6 +481,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    from .core import app_paths
+    from .core import app_logging
+    app_paths.configure_process_environment()
+    app_logging.configure_logging()
     parser = build_parser()
     args = parser.parse_args(argv)
     backend = getattr(args, "gpu_backend", None)

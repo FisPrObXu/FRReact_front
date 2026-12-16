@@ -7,9 +7,9 @@
     "40": "IMPERMEABLE_SOLID",
     "50": "UNCERTAIN"
   },
-  "uncertain_voxels": 1816405,
+  "uncertain_voxels": 59547,
   "pore_status": "candidate_unvalidated",
-  "pore_candidate_unvalidated_voxels": 280747,
+  "pore_candidate_unvalidated_voxels": 327119,
   "pore_confirmed_voxels": 0,
-  "note": "Treat uncertain voxels in separate scenarios. Pore candidates require manual or independent SEM/EDS validation before confirmation."
+  "note": "UNCERTAIN bodyin does not participate in the conclusion of a single permeability rate; pore candidates are not validated manually or SEM/EDSconfirmed cannot be expressed."
 }

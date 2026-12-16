@@ -164,8 +164,8 @@ def test_gui_clear_hydraulic_domain_and_undo(app, demo_project, synthetic_volume
         app.processEvents()
 
 
-def test_click_component_local_correction_and_rf_sample(app, demo_project,
-                                                         synthetic_volume, monkeypatch):
+def test_click_component_and_local_correction(app, demo_project,
+                                              synthetic_volume, monkeypatch):
     from frreact_workbench.gui import main_window as mw
     warnings = []
     for name in ("information", "critical"):
@@ -186,8 +186,7 @@ def test_click_component_local_correction_and_rf_sample(app, demo_project,
         z_global = bbox[0] + lz
         x = bbox[4] + lx
         y = bbox[2] + ly
-        display_y = (window.volume.shape[1] - 1 - y
-                     if window.axis_up.isChecked() else y)
+        display_y = y
         window.sliders["z"].setValue(z_global)
         window.begin_hydraulic_component_pick()
         window.on_slice_clicked("z", {"x": x, "y": display_y})
@@ -201,23 +200,19 @@ def test_click_component_local_correction_and_rf_sample(app, demo_project,
         after = int(window.hyd_selection.sum())
         assert after <= before
 
-        window.hyd_training_weight.setValue(0.25)
-        provenance_index = window.hyd_provenance_combo.findData(3)
-        window.hyd_provenance_combo.setCurrentIndex(provenance_index)
-        window.add_hydraulic_selection_to_rf()
-        store = demo_project.annotation_store()
-        assert store.regions
-        record = store.regions[-1]
-        assert record.provenance == "rf_predicted"
-        assert record.training_weight == 0.25
-        assert record.source == "hydraulic_selected_mask"
+        # Local hydraulic brush uses the generic brush tool, not annotation UI.
+        window.set_tool("brush")
+        assert window.current_tool == "brush"
+        assert window.views["z"]._tool == "brush"
+        assert not hasattr(window, "btn_annotate")
+        assert not hasattr(window, "annotation_label")
+        window.set_tool("navigate")
 
-        # Save/reopen must preserve the project hydraulic map and annotation record.
+        # Save/reopen must preserve the project hydraulic map.
         demo_project.save()
         reopened = Project.load(demo_project.root_dir)
         assert reopened.hydraulic is not None
-        reopened_store = reopened.annotation_store()
-        assert reopened_store.regions[-1].provenance == "rf_predicted"
+        assert not os.path.isdir(os.path.join(demo_project.root_dir, "annotations"))
     finally:
         window.close()
 
@@ -231,12 +226,15 @@ def test_file_management_actions_are_present(app, demo_project, synthetic_volume
         for menu in window.menuBar().findChildren(type(window.menuBar().addMenu("x"))):
             for action in menu.actions():
                 texts.append(action.text())
-        for required in ("Open Project Folder", "Open Annotations",
-                         "Open Rock Phase Labels", "Open Hydraulic Mapping", "View final structure package"):
+        for required in ("Open Project Folder", "Open Rock Phase Labels",
+                         "Open Hydraulic Mapping", "View final structure package"):
             assert required in texts, required
-        for method in ("open_project_folder", "open_annotations_file",
-                       "open_rock_label_file", "open_hydraulic_mapping_file",
-                       "open_final_structure_package"):
+        for method in ("open_project_folder", "open_rock_label_file",
+                       "open_hydraulic_mapping_file", "open_final_structure_package"):
             assert hasattr(window, method)
+        assert "Open Annotations" not in texts
+        assert not hasattr(window, "open_annotations_file")
+        assert "Train or Update Active Model" not in texts
+        assert "Export Active Learning Query Points" not in texts
     finally:
         window.close()

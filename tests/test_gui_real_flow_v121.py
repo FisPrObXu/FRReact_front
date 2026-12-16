@@ -1,4 +1,4 @@
-"""v1.2.1 end-to-end GUI flow: YZ cube -> brush -> save/reopen."""
+"""End-to-end GUI flow: YZ cube -> save/reopen."""
 import os
 
 import pytest
@@ -40,9 +40,8 @@ def _drag(view, p0, p1):
                                   Qt.LeftButton, Qt.NoButton))
 
 
-def test_yz_cube_extrusion_brush_and_reopen(window, app, demo_project, tmp_path):
+def test_yz_cube_extrusion_and_reopen(window, app, demo_project, tmp_path):
     window.roi_plane_combo.setCurrentText("YZ")
-    window.axis_up.setChecked(False)
     window.z_start_spin.setValue(2)
     window.z_end_spin.setValue(8)
     window.set_tool("rectangle")
@@ -59,25 +58,8 @@ def test_yz_cube_extrusion_brush_and_reopen(window, app, demo_project, tmp_path)
     assert (x1 - x0, y1 - y0, z1 - z0) == (6, 6, 6)
     assert roi.voxel_count(demo_project.dataset_manifest.shape) == 6 ** 3
 
-    # Brush a pore stroke on the same YZ view and save one sparse stroke.
-    window.brush_spin.setValue(3)
-    window.brush_depth_spin.setValue(1)
-    window.brush_mode_combo.setCurrentText("2D Current Slice")
-    window.annotation_label.setCurrentText("Pore candidate")
-    window.set_tool("annotation")
-    window.sliders["x"].setValue(4)
-    window.on_annotation_painted("x", {"x": 5, "y": 4, "erase": False,
-                                       "view_axis": "x", "slice_index": 4})
-    window.finish_annotation_stroke("x", {})
-    store = demo_project.annotation_store()
-    assert len(store.strokes) == 1
-    assert store.strokes[0].plane == "YZ"
-
     window.save_project()
     reopened = Project.load(demo_project.root_dir)
     assert len(reopened.rois) >= 1
     assert any(r.plane == "YZ" for r in reopened.rois)
-    reopened_store = reopened.annotation_store()
-    assert len(reopened_store.strokes) == 1
-    assert reopened_store.strokes[0].label == "Pore candidate"
-    assert reopened_store.active_voxel_count() == len(store.strokes[0].voxels)
+    assert not os.path.isdir(os.path.join(demo_project.root_dir, "annotations"))

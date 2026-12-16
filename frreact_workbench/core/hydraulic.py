@@ -334,7 +334,7 @@ class HydraulicDomainMap:
         """Clear hydraulic assignments in ``mask`` to 0/UNASSIGNED.
 
         The operation is explicit and always wins over manual_confirmed labels;
-        it never changes rock phases, raw gray, ROI or training annotations.
+        it never changes rock phases, raw gray, or ROI.
         A compressed before-image and the exact target are kept in
         ``clear_history`` so undo/redo survives project save/reopen.
         """

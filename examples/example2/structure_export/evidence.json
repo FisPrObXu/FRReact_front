@@ -1,31 +1,39 @@
 {
-  "schema_version": "1.2-draft",
+  "schema_version": "1.3",
   "layers": {
     "roi_gray": {
       "evidence": "measured",
-      "note": "Original ROI intensities copied from the source volume in read-only mode."
+      "note": "Original ROI greyscale, read-only, unmodified."
     },
     "envelope": {
       "evidence": "inferred",
-      "note": "Envelope derived from the ROI mask."
+      "note": "Conveyment from ROI mask, non-independent measurement."
     },
     "roi_mask": {
       "evidence": "user_defined",
-      "note": "ROI drawn and saved by the operator."
+      "note": "User draws and saves ROI."
     },
     "rock_phase_labels": {
       "evidence": "algorithm_candidate_unvalidated",
-      "note": "Intensity-based phases await SEM/EDS validation."
+      "note": "Grey threshold partition, not certified by SEM/EDS."
     },
     "pore_candidate": {
       "evidence": "algorithm_candidate_unvalidated",
-      "note": "The lowest intensity class is a pore candidate awaiting confirmation."
+      "note": "The lowest greyscale is the candidate for the pore and is prohibited from being expressed as confirmed."
+    },
+    "hydraulic_domain_labels": {
+      "evidence": "user_mapping_or_weak_label",
+      "note": "A field-by-body hydrologic map; RESOLVED_VOID must be manually confirmed; not actually measured K/phi."
+    },
+    "hydraulic_domain_provenance": {
+      "evidence": "per_voxel_provenance",
+      "note": "manual_confirmed/threshold_pseudolabel/rf_predicted; manual priority over weak labels."
     }
   },
-  "spacing_evidence": "inferred",
-  "origin_evidence": "unknown",
+  "spacing_evidence": "measured",
+  "origin_evidence": "measured",
   "direction_evidence": "unknown",
   "mineral_identity_confirmed": false,
   "permeability_confirmed": false,
-  "note": "The downstream model supplies porosity, permeability, boundary conditions, and solver material mappings."
+  "note": "This package does not contain phi/K, boundary conditions or solver material maps; these are covered by the B-end."
 }

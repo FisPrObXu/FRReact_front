@@ -140,6 +140,82 @@ def test_viewer_reports_headless_instead_of_fake_render(app):
     widget.close()
 
 
+class _RecordingPlotter:
+    def __init__(self):
+        self.volumes = []
+        self.meshes = []
+
+    def clear(self):
+        self.volumes.clear()
+        self.meshes.clear()
+
+    def add_volume(self, grid, **kwargs):
+        self.volumes.append((grid.copy(deep=True), dict(kwargs)))
+        return object()
+
+    def add_mesh(self, mesh, **kwargs):
+        self.meshes.append((mesh, dict(kwargs)))
+        return object()
+
+    def reset_camera(self):
+        pass
+
+    def view_isometric(self):
+        pass
+
+
+def _gray_actor_widget(app):
+    import pyvista as pv
+    widget = Vtk3DView()
+    widget.available = True
+    widget._pv = pv
+    widget.plotter = _RecordingPlotter()
+    return widget
+
+
+def test_gray_volume_uses_scalar_transfer_with_nonzero_dark_opacity(app):
+    widget = _gray_actor_widget(app)
+    model = ThreeDViewModel((4, 5, 6), (1e-5,) * 3)
+    gray = np.arange(4 * 5 * 6, dtype=np.uint16).reshape(4, 5, 6) * 100
+    assert widget.show_gray(
+        gray, model, opacity=0.35, sampled=True,
+        grid_origin_m=model.origin_m(), grid_spacing_m=(1e-5,) * 3,
+        show_outline=False)
+    grid, kwargs = widget.plotter.volumes[-1]
+    assert kwargs["scalars"] == "gray"
+    assert "rgba" not in grid.point_data
+    assert min(kwargs["opacity"]) > 0.0
+    assert max(kwargs["opacity"]) >= 0.35
+    widget.close()
+
+
+def test_masked_gray_volume_renders_exact_roi_with_sentinel(app):
+    from frreact_workbench.gui.viewer3d import GRAY_MASK_SENTINEL
+    widget = _gray_actor_widget(app)
+    model = ThreeDViewModel((4, 5, 6), (1e-5,) * 3)
+    gray = (np.arange(4 * 5 * 6, dtype=np.uint16).reshape(4, 5, 6) * 77 + 300)
+    mask = np.zeros((4, 5, 6), dtype=bool)
+    mask[1:3, 1:4, 2:5] = True
+    mask[2, 2, 3] = False  # a hole that must remain transparent
+    assert widget.show_gray(
+        gray, model, opacity=0.35, mask_zyx=mask, sampled=True,
+        grid_origin_m=model.origin_m(), grid_spacing_m=(1e-5,) * 3,
+        show_outline=False)
+    grid, kwargs = widget.plotter.volumes[-1]
+    assert kwargs["scalars"] == "gray"
+    assert "rgba" not in grid.point_data
+    flat = np.asarray(grid.point_data["gray"])
+    # Inverse of _to_vtk_order (x fastest flat) -> ZYX array.
+    values = flat.reshape((6, 5, 4), order="F").transpose(2, 1, 0)
+    assert np.all(values[~mask] == pytest.approx(GRAY_MASK_SENTINEL))
+    assert np.all((values[mask] >= 0.0) & (values[mask] <= 1.0))
+    # First half (sentinel range) transparent; real CT range has positive opacity.
+    half = len(kwargs["opacity"]) // 2
+    assert all(v == 0.0 for v in kwargs["opacity"][:half])
+    assert max(kwargs["opacity"][half:]) > 0.0
+    widget.close()
+
+
 def test_gui_3d_tab_modes_without_gl(app, demo_project, synthetic_volume, monkeypatch):
     from frreact_workbench.core.flow import default_regions
     from frreact_workbench.core.pipeline import build_model_from_histogram, roi_histogram

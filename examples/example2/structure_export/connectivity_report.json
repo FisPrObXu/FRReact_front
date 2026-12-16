@@ -1,196 +1,196 @@
 {
   "shape_zyx": [
-    128,
-    128,
-    128
+    90,
+    90,
+    130
   ],
-  "fluid_voxels": 280747,
+  "fluid_voxels": 327119,
   "spacing_m_xyz": [
-    1.15081e-05,
-    1.15081e-05,
-    1.15081e-05
+    9.69913e-06,
+    9.69913e-06,
+    9.69913e-06
   ],
   "face_fluid_counts": {
     "z": {
-      "low": 4678,
-      "high": 0
+      "low": 3420,
+      "high": 1834
     },
     "y": {
-      "low": 153,
-      "high": 3
+      "low": 2146,
+      "high": 0
     },
     "x": {
-      "low": 1022,
-      "high": 2076
+      "low": 3431,
+      "high": 0
     }
   },
   "neighborhoods": {
     "6": {
       "connectivity": 6,
-      "fluid_voxels": 280747,
-      "components": 169,
-      "largest_component_voxels": 276387,
-      "largest_component_share": 0.98447,
+      "fluid_voxels": 327119,
+      "components": 26,
+      "largest_component_voxels": 199714,
+      "largest_component_share": 0.610524,
       "top_component_sizes": [
         [
-          4,
-          276387
+          1,
+          199714
+        ],
+        [
+          8,
+          127323
+        ],
+        [
+          9,
+          28
+        ],
+        [
+          16,
+          13
         ],
         [
           25,
-          901
+          8
         ],
         [
-          32,
-          503
+          20,
+          7
         ],
         [
-          28,
-          379
+          19,
+          3
         ],
         [
-          46,
-          216
+          13,
+          2
         ],
         [
-          158,
-          204
+          3,
+          2
         ],
         [
-          106,
-          169
-        ],
-        [
-          67,
-          157
-        ],
-        [
-          77,
-          150
-        ],
-        [
-          1,
-          148
+          14,
+          2
         ]
       ],
       "spanning": {
         "z": false,
         "y": false,
-        "x": true
+        "x": false
       }
     },
     "18": {
       "connectivity": 18,
-      "fluid_voxels": 280747,
-      "components": 133,
-      "largest_component_voxels": 276394,
-      "largest_component_share": 0.98449494,
+      "fluid_voxels": 327119,
+      "components": 11,
+      "largest_component_voxels": 199755,
+      "largest_component_share": 0.61064934,
       "top_component_sizes": [
         [
-          4,
-          276394
-        ],
-        [
-          21,
-          901
-        ],
-        [
-          27,
-          504
-        ],
-        [
-          23,
-          379
-        ],
-        [
-          36,
-          217
-        ],
-        [
-          124,
-          205
-        ],
-        [
-          55,
-          195
-        ],
-        [
-          81,
-          170
-        ],
-        [
-          50,
-          157
-        ],
-        [
           1,
-          148
+          199755
+        ],
+        [
+          4,
+          127332
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          11,
+          7
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          10,
+          1
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          3,
+          1
         ]
       ],
       "spanning": {
         "z": false,
         "y": false,
-        "x": true
+        "x": false
       }
     },
     "26": {
       "connectivity": 26,
-      "fluid_voxels": 280747,
-      "components": 129,
-      "largest_component_voxels": 276394,
-      "largest_component_share": 0.98449494,
+      "fluid_voxels": 327119,
+      "components": 10,
+      "largest_component_voxels": 199756,
+      "largest_component_share": 0.61065239,
       "top_component_sizes": [
         [
-          4,
-          276394
-        ],
-        [
-          21,
-          901
-        ],
-        [
-          27,
-          504
-        ],
-        [
-          23,
-          379
-        ],
-        [
-          35,
-          220
-        ],
-        [
-          120,
-          205
-        ],
-        [
-          53,
-          195
-        ],
-        [
-          78,
-          170
-        ],
-        [
-          48,
-          157
-        ],
-        [
           1,
-          148
+          199756
+        ],
+        [
+          4,
+          127332
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          10,
+          7
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          2,
+          1
         ]
       ],
       "spanning": {
         "z": false,
         "y": false,
-        "x": true
+        "x": false
       }
     }
   },
   "diagonal_only_axes": [],
   "diagonal_only_flag": false,
-  "no_span": false,
-  "note": "NO_SPAN means no face-spanning path was found under the current segmentation and boundary convention. A corner contact under 26-connectivity alone does not establish a flow path.",
-  "candidate_note": "Connectivity refers to pore candidates. NO_SPAN applies to the selected segmentation and connection rule."
+  "no_span": true,
+  "note": "NO_SPAN indicates that there is no cross-sectional route under the current split/boundary agreement and does not mean that the sample does not permeaterate;Only 26 Neighbourly corner point contacts cannot automatically be considered mobile routes.",
+  "candidate_note": "Connectivity is based on a pore candidate and is not a validated pore;NO_SPAN does not mean that the rock is not permeable."
 }

@@ -4,6 +4,10 @@ Open an included CT project first, then apply the workflow to your own scan. The
 
 ## Install on Windows
 
+[Download the Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe) and run it under your Windows account. It includes Python and the required libraries. Open **FRReact_front** from the Start menu and [try an example](#open-an-included-example). Press **F1** to open the offline manual.
+
+## Set up the source ZIP
+
 ### 1. Download and extract FRReact_front
 
 Download [FRReact_front-v1.0.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0). Extract it to a writable folder and open PowerShell where `README.md` and `requirements.txt` are located.
@@ -32,23 +36,23 @@ The CUDA wheels enable optional GPU feature extraction. For a CPU-only installat
 
 ## Open an included example
 
-### 4. Locate the project folder
+### 4. Open a bundled example
 
-Open the `examples` directory inside the extracted package. Each project includes its own volume, manifest, and saved ROI.
+The installed Start menu includes **Open Example 1** and **Open Example 2 (55R)**. Inside the app, use **File → Open Example → Example 1** or **Example 2 (55R)**. The app copies the read-only bundled example into a writable user folder (`Documents/FRReact/examples/<name>`, or `FRREACT_FRONT_EXAMPLES_DIR`) and opens that copy; the source package is never modified. Example2 is a real 160 × 160 × 160 crop of the 55R volume with two saved ROIs (a rectangle and a non-rectangular mask with a hole and side notch).
 
 ![Locate the included example projects](assets/steps/find-example.svg)
 
 ### 5. Launch the workbench
 
 ```powershell
-.\.venv\Scripts\python.exe -m frreact_workbench --project examples/example1
+.\.venv\Scripts\python.exe -m frreact_workbench --example example1
 ```
 
-Select **Volume ROI** and inspect the XY, XZ, and YZ views. The status bar shows **FRReact_front v1.0**. To use the launcher, run `Start_FRReact.cmd` and select the project from the **File** menu.
+Or from source, open `examples/example1` directly with `--project examples/example1`. Select **Volume ROI** in the ROI list and inspect the XY, XZ, and YZ views; the selected ROI gets a yellow 2D outline and becomes the 3D Preview target. Use **Clear Selection** (or click blank list area) to return the 3D target to the full sample without deleting the ROI. The status bar shows **FRReact_front v1.0**. To use the launcher, run `Start_FRReact.cmd` and select the project from the **File** menu.
 
 ![Open an included project and select the saved ROI](assets/steps/open-example.svg)
 
-![Grayscale slice from the CT crop shipped with the examples](../examples/example2/structure_export/preview/xy_gray_064.png)
+![Grayscale slice from the 55R example structure export](../examples/example2/structure_export/preview/xy_gray_045.png)
 
 ### 6. Check the project from the CLI
 

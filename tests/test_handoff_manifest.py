@@ -37,8 +37,8 @@ def test_field_manifest_documents_every_array(verified):
     assert gray["endianness"] == "little"
     assert gray["axis_order"] == "ZYX" and gray["order"] == "C"
     assert gray["unit"] == "CT intensity (raw)"
-    assert gray["shape_zyx"] == [128, 128, 128]
-    assert gray["bytes"] == 128 ** 3 * 2
+    assert gray["shape_zyx"] == [90, 90, 130]
+    assert gray["bytes"] == 90 * 90 * 130 * 2
     assert len(gray["sha256"]) == 64
     assert gray["required"] is True
 
@@ -51,18 +51,23 @@ def test_field_manifest_documents_every_array(verified):
     vti = fields["geometry.vti"]
     assert vti["dtype"].startswith("multi-array")
     assert set(vti["arrays"]) == {"roi_gray", "envelope", "roi_mask",
-                                  "rock_phase_label", "pore_candidate"}
+                                  "rock_phase_label", "pore_candidate",
+                                  "hydraulic_domain_label",
+                                  "hydraulic_domain_provenance"}
 
 
 def test_field_manifest_coordinates_and_optional_files(verified):
     doc = hs.build_field_manifest(PACKAGE, verified, "unit_test")
-    assert doc["original_volume_index"]["bbox_zyx_half_open"] == [[936, 1064],
-                                                                  [1015, 1143],
-                                                                  [428, 556]]
+    assert doc["original_volume_index"]["bbox_zyx_half_open"] == [[28, 118],
+                                                                  [30, 120],
+                                                                  [18, 148]]
+    assert len(doc["original_volume_index"]["rois"]) == 2
+    assert {r["shape_kind"] for r in doc["original_volume_index"]["rois"]} == {
+        "rectangle", "mask"}
     coords = doc["coordinates"]
-    assert coords["spacing_evidence"] == "inferred"
-    assert coords["origin_evidence"] == "unknown"
-    assert coords["unit_status"] == "inferred"
+    assert coords["spacing_evidence"] == "measured"
+    assert coords["origin_evidence"] == "measured"
+    assert coords["unit_status"] == "measured"
     assert doc["pore_candidate"]["status"] == "candidate_only"
     assert doc["pore_candidate"]["rule"] == "lowest_attenuation_class"
     assert "Pbase13881" in doc["pore_candidate"]["provenance_statement"]

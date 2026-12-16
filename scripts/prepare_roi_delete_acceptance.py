@@ -15,7 +15,7 @@ def main() -> int:
     if os.path.exists(target):
         raise SystemExit("Target already exists: %s" % target)
     os.makedirs(target)
-    for name in ("project.json", "roi", "rock_model", "annotations", "models", "ase_runs"):
+    for name in ("project.json", "roi", "rock_model", "models", "ase_runs"):
         src = os.path.join(source, name)
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(target, name))

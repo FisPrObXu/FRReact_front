@@ -36,9 +36,11 @@ if not PRODUCT_VERSION:
     import runpy
     source = os.path.join(os.path.dirname(BRIDGE_SCRIPT), os.pardir, "_version.py")
     PRODUCT_VERSION = runpy.run_path(source)["PRODUCT_VERSION"] if os.path.isfile(source) else "unknown"
-BRIDGE_ROOT = os.path.abspath(os.path.join(os.path.dirname(BRIDGE_SCRIPT),
-                                           os.pardir, os.pardir, "exports",
-                                           "dragonfly_bridge"))
+BRIDGE_ROOT = os.path.abspath(
+    os.environ.get("FRREACT_FRONT_BRIDGE_ROOT")
+    or _CONFIG.get("bridge_root")
+    or os.path.join(os.path.dirname(BRIDGE_SCRIPT), os.pardir, os.pardir,
+                    "exports", "dragonfly_bridge"))
 BRIDGE_SCHEMA = "ctpro.dragonfly.bridge/1"
 
 ACTION_NAMES = [

@@ -22,7 +22,6 @@ def window(app, demo_project, monkeypatch):
 
 def _draw(window, app, plane, view_axis, normal, params, kind="rectangle",
           tool="rectangle_cuboid"):
-    window.axis_up.setChecked(False)
     window.roi_plane_combo.setCurrentText(plane)
     window.z_start_spin.setValue(normal[0])
     window.z_end_spin.setValue(normal[1])
@@ -74,12 +73,11 @@ def test_cube_tool_is_cube_on_every_plane(window, app):
         assert roi.voxel_count(window.volume.shape) == 4 ** 3
 
 
-def test_only_cube_cuboid_and_brush_are_exposed(window, app):
+def test_only_cube_and_cuboid_roi_tools_are_exposed(window, app):
     assert hasattr(window, "btn_rect")
     assert hasattr(window, "btn_rect_cuboid")
-    assert hasattr(window, "btn_annotate")
-    for name in ("btn_rect_free", "btn_ellipse", "btn_polygon",
-                 "btn_quad", "btn_freehand"):
+    for name in ("btn_annotate", "btn_rect_free", "btn_ellipse",
+                 "btn_polygon", "btn_quad", "btn_freehand"):
         assert not hasattr(window, name)
 
 

@@ -1,9 +1,9 @@
-"""3D multiscale active-learning segmentation for FRReact.
+"""3D multiscale feature extraction and segmented prediction for FRReact.
 
 The package deliberately separates:
   * GPU feature extraction (optional CuPy backend);
   * CPU Random Forest classification (scikit-learn);
-  * sparse annotations and spatial validation splits;
+  * spatial validation splits and feature sampling;
   * active-learning query generation;
   * chunked prediction and model persistence.
 
@@ -12,12 +12,12 @@ grayscale.  Labels remain algorithmic candidates until independent evidence is
 registered.
 """
 from .features import FeatureConfig, FEATURE_DEFAULT_SIGMAS_M, extract_features
-from .annotations import Annotation, AnnotationStore, spatial_split
+from .sampling import sample_features, spatial_split
 from .rf import RFModel, train_random_forest
 from .gpu import cupy_status
 
 __all__ = [
     "FeatureConfig", "FEATURE_DEFAULT_SIGMAS_M", "extract_features",
-    "Annotation", "AnnotationStore", "spatial_split",
+    "sample_features", "spatial_split",
     "RFModel", "train_random_forest", "cupy_status",
 ]

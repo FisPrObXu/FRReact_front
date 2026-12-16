@@ -1,17 +1,72 @@
 {
-  "schema_version": "1.2-draft",
-  "created_at": "2026-11-08T07:03:00.827059+00:00",
-  "created_by": "ctpro_workbench",
+  "schema_version": "1.3",
+  "created_at": "2026-12-16T04:33:21.795874+00:00",
+  "created_by": "FRReact_front",
+  "producer_software": "FRReact_front",
+  "producer_software_version": "1.0",
+  "producer_platform": "FRReact",
+  "producer_platform_version": "2.5",
   "package_kind": "structure_data_package",
   "flow_parameters_included": false,
   "requires_porosity_or_permeability": false,
+  "identity": {
+    "sample_id": "55R-1W109-111_z800-960_y800-960_x170-330",
+    "sample_id_source": "dataset_id_fallback",
+    "sample_id_note": "A has no separate sample registration form; sample_id is the extrapolation value,This does not represent the sample number of SEM, the evidence level is sample_id_source.",
+    "dataset_id": "55R-1W109-111_z800-960_y800-960_x170-330",
+    "dataset_id_is_generic_default": false,
+    "project_id": "proj_55r_example2",
+    "project_name": "example2_55R-1W109-111",
+    "roi_id": "roi_55r_crack_rect",
+    "roi_ids": [
+      "roi_55r_crack_rect",
+      "roi_55r_inclusion_ring"
+    ],
+    "source_index": {
+      "bbox_zyx_half_open": [
+        [
+          28,
+          118
+        ],
+        [
+          30,
+          120
+        ],
+        [
+          18,
+          148
+        ]
+      ],
+      "z_convention": "half_open [z_start, z_end)",
+      "origin_convention": "export-local first voxel center (ROI bbox origin)"
+    },
+    "dragonfly_source": {
+      "source_kind": "cropped_file",
+      "guid": "DCA5E23B4CFF4363B97816DD4B098690CxvChannel",
+      "title": "FdkRecon-ushort-500x2300x2200",
+      "source_shape_zyx": [
+        2200,
+        2300,
+        500
+      ],
+      "source_bbox_zyx_half_open": [
+        800,
+        960,
+        800,
+        960,
+        170,
+        330
+      ],
+      "index_mapping": null
+    }
+  },
   "array_contract": {
     "arrays/roi_gray.uint16.raw": {
       "path": "arrays/roi_gray.uint16.raw",
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "dtype": "uint16",
       "endianness": "little",
@@ -20,15 +75,15 @@
       "linear_index": "x fastest, then y, then z",
       "components": 1,
       "unit": "CT intensity (raw)",
-      "bytes": 4194304,
-      "sha256": "03ae2157b1a0ecd965c8c3c3e9034e269b22acc2805afad16dcde40767a4737a"
+      "bytes": 2106000,
+      "sha256": "9f789f8a86435e2d9192d6f2ff973ea779aa185d6c04139556c194a7dbc4c485"
     },
     "arrays/envelope.uint8.raw": {
       "path": "arrays/envelope.uint8.raw",
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "dtype": "uint8",
       "endianness": "not_applicable",
@@ -37,8 +92,8 @@
       "linear_index": "x fastest, then y, then z",
       "components": 1,
       "unit": "1 (inside ROI envelope)",
-      "bytes": 2097152,
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8",
+      "bytes": 1053000,
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e",
       "labels": {
         "0": "outside_envelope",
         "1": "inside_envelope"
@@ -47,9 +102,9 @@
     "arrays/roi_mask.uint8.raw": {
       "path": "arrays/roi_mask.uint8.raw",
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "dtype": "uint8",
       "endianness": "not_applicable",
@@ -58,8 +113,8 @@
       "linear_index": "x fastest, then y, then z",
       "components": 1,
       "unit": "1 (inside ROI)",
-      "bytes": 2097152,
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8",
+      "bytes": 1053000,
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e",
       "labels": {
         "0": "outside_roi",
         "1": "inside_roi"
@@ -68,9 +123,9 @@
     "arrays/rock_phase_labels.uint8.raw": {
       "path": "arrays/rock_phase_labels.uint8.raw",
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "dtype": "uint8",
       "endianness": "not_applicable",
@@ -79,8 +134,8 @@
       "linear_index": "x fastest, then y, then z",
       "components": 1,
       "unit": "label_id",
-      "bytes": 2097152,
-      "sha256": "744d85f889bc9e11849a0cc331e4069c1b7096a456a45afb9add8a2f1eb8f7de",
+      "bytes": 1053000,
+      "sha256": "41ff69fe4d007c90205f793fff26ff0c2e1acc6c79dbb7653104048f6e1d9670",
       "labels": {
         "0": "outside_roi"
       }
@@ -88,9 +143,9 @@
     "arrays/pore_candidate.uint8.raw": {
       "path": "arrays/pore_candidate.uint8.raw",
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "dtype": "uint8",
       "endianness": "not_applicable",
@@ -99,56 +154,107 @@
       "linear_index": "x fastest, then y, then z",
       "components": 1,
       "unit": "1 (pore candidate)",
-      "bytes": 2097152,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68",
+      "bytes": 1053000,
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4",
       "labels": {
         "0": "not_candidate",
         "1": "algorithm_candidate_unvalidated"
       }
     },
+    "arrays/hydraulic_domain_labels.uint8.raw": {
+      "path": "arrays/hydraulic_domain_labels.uint8.raw",
+      "shape_zyx": [
+        90,
+        90,
+        130
+      ],
+      "dtype": "uint8",
+      "endianness": "not_applicable",
+      "axis_order": "ZYX",
+      "order": "C",
+      "linear_index": "x fastest, then y, then z",
+      "components": 1,
+      "unit": "hydraulic domain id",
+      "bytes": 1053000,
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7",
+      "labels": {
+        "0": "OUTSIDE_OR_UNASSIGNED",
+        "1": "RESOLVED_VOID",
+        "2": "HIGH_K_POROUS",
+        "3": "LOW_K_POROUS",
+        "4": "IMPERMEABLE_SOLID",
+        "5": "UNCERTAIN"
+      }
+    },
+    "arrays/hydraulic_domain_provenance.uint8.raw": {
+      "path": "arrays/hydraulic_domain_provenance.uint8.raw",
+      "shape_zyx": [
+        90,
+        90,
+        130
+      ],
+      "dtype": "uint8",
+      "endianness": "not_applicable",
+      "axis_order": "ZYX",
+      "order": "C",
+      "linear_index": "x fastest, then y, then z",
+      "components": 1,
+      "unit": "provenance code",
+      "bytes": 1053000,
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7",
+      "labels": {
+        "0": "unassigned",
+        "1": "manual_confirmed",
+        "2": "threshold_pseudolabel",
+        "3": "rf_predicted"
+      }
+    },
     "geometry.vti": {
       "path": "geometry.vti",
-      "format": "VTK ImageData, single Piece, PointData, ASCII",
+      "format": "VTK ImageData, single Piece, PointData, binary",
       "arrays": {
         "roi_gray": "UInt16",
         "envelope": "UInt8",
         "roi_mask": "UInt8",
         "rock_phase_label": "UInt8",
-        "pore_candidate": "UInt8"
+        "pore_candidate": "UInt8",
+        "hydraulic_domain_label": "UInt8",
+        "hydraulic_domain_provenance": "UInt8"
       },
       "shape_zyx": [
-        128,
-        128,
-        128
+        90,
+        90,
+        130
       ],
       "origin_m_xyz": [
-        0.0,
-        0.0,
-        0.0
+        0.001818586875,
+        0.008045428335,
+        0.008026030075000001
       ],
       "spacing_m_xyz": [
-        1.15081e-05,
-        1.15081e-05,
-        1.15081e-05
+        9.69913e-06,
+        9.69913e-06,
+        9.69913e-06
       ],
-      "bytes": 29218106,
-      "sha256": "2ce424145c8ba9cbdfc40935409637ce85bc2f404d13f452f99bd411c40c5ac4"
+      "bytes": 11233145,
+      "sha256": "fe38024080137b66133d71dcbe3fabfd17a4fd1b979cd7e35e7595a2960263ea",
+      "optional": true
     }
   },
   "physical_coordinates": {
     "origin_m_xyz": [
-      0.0,
-      0.0,
-      0.0
+      0.001818586875,
+      0.008045428335,
+      0.008026030075000001
     ],
     "origin_convention": "export-local first voxel center (ROI bbox origin)",
-    "origin_evidence": "unknown",
+    "origin_evidence": "measured",
     "spacing_m_xyz": [
-      1.15081e-05,
-      1.15081e-05,
-      1.15081e-05
+      9.69913e-06,
+      9.69913e-06,
+      9.69913e-06
     ],
-    "spacing_evidence": "inferred",
+    "spacing_evidence": "measured",
     "direction": [
       [
         1.0,
@@ -169,52 +275,46 @@
     "direction_evidence": "unknown",
     "axis_order": "ZYX",
     "node_span_m_xyz": [
-      0.0014615287000000002,
-      0.0014615287000000002,
-      0.0014615287000000002
+      0.0012511877700000001,
+      0.0008632225700000001,
+      0.0008632225700000001
     ],
     "voxel_support_size_m_xyz": [
-      0.0014730368,
-      0.0014730368,
-      0.0014730368
+      0.0012608869,
+      0.0008729217,
+      0.0008729217
     ],
-    "unit_status": "inferred"
+    "unit_status": "measured"
   },
   "shape_zyx": [
-    128,
-    128,
-    128
+    90,
+    90,
+    130
   ],
   "counts": {
-    "total_voxels": 2097152,
-    "roi_voxels": 2097152,
-    "pore_candidate_voxels": 280747,
+    "total_voxels": 1053000,
+    "roi_voxels": 386666,
+    "pore_candidate_voxels": 327119,
+    "hydraulic_domain_counts": {
+      "0": 1053000
+    },
+    "hydraulic_domain_mapped_voxels": 0,
     "rock_label_counts": {
-      "1": 280747,
-      "2": 1435670,
-      "3": 380735
+      "0": 666334,
+      "1": 327119,
+      "2": 54475,
+      "3": 5072
     }
   },
+  "hydraulic_domain_mapping": "hydraulic_domain_mapping.json",
+  "hydraulic_domain_status": "mapping_not_provided",
   "dataset_manifest": "..\\dataset\\dataset_manifest.json",
-  "dataset_sha256": null,
+  "dataset_sha256": "c01190a401ac876d3216936eceafe74c0de53eedd9428028355e7a87cc6c9a87",
   "backend": "offline_numpy_readonly",
   "status": {
-    "EXPORT_VALID": "pending_verification",
+    "EXPORT_VALID": "verified_by_readback",
     "IMPORT_VALID": "not_tested",
-    "PORE_VALIDATED": "candidate_only"
-  },
-  "dataset_bbox_zyx_half_open": [
-    [
-      0,
-      128
-    ],
-    [
-      0,
-      128
-    ],
-    [
-      0,
-      128
-    ]
-  ]
+    "PORE_VALIDATED": "candidate_only",
+    "status_note": "EXPORT_VALID only means that the construction of the post-array/Hashi echo is consistent;IMPORT_VALID needs B-end actual import, and PORE_VALIDATED remains the candidate."
+  }
 }

@@ -1,4 +1,4 @@
-"""Chunked 3D-ASE training, prediction and active-learning queries."""
+"""Chunked 3D-ASE feature sampling, prediction and active-learning queries."""
 from __future__ import annotations
 
 import json
@@ -11,12 +11,13 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from ..core.dataset import Volume
+from ..core import app_paths
 from ..core.resources import (ChunkPlan, ResourceBudget, ResourceError,
                               choose_chunk_shape, measure_budget, output_capacity_check)
 from ..core.roi import ROISet
 from ..core.streaming import (RawArrayWriter, TaskJournal, read_json, read_raw_block,
                               sha256_file, write_json_atomic)
-from .annotations import AnnotationStore, sample_features, spatial_split
+from .sampling import sample_features, spatial_split
 from .features import FeatureConfig, extract_features, feature_names
 from .gpu import cupy_status, release_gpu_cache
 from .rf import RFModel, train_random_forest
@@ -138,19 +139,11 @@ def plan_ase(volume: Volume, config: ASEConfig, output_dir: str) -> Tuple[ChunkP
                   "gpu": gpu, "workers": workers, "chunk_plan": plan.to_dict()}
 
 
-def _annotations_in_core(coords: np.ndarray, labels: np.ndarray, core_bounds):
-    (z0, z1), (y0, y1), (x0, x1) = core_bounds
-    keep = ((coords[:, 0] >= z0) & (coords[:, 0] < z1)
-            & (coords[:, 1] >= y0) & (coords[:, 1] < y1)
-            & (coords[:, 2] >= x0) & (coords[:, 2] < x1))
-    return coords[keep], labels[keep]
-
-
 def collect_training_samples(volume: Volume, coords_zyx: np.ndarray,
                              labels: Sequence[str], config: ASEConfig,
                              plan: Optional[ChunkPlan] = None,
                              weights: Optional[Sequence[float]] = None) -> Dict:
-    """Extract feature vectors at sparse annotations using halo chunks."""
+    """Extract feature vectors at explicit coordinates using halo chunks."""
     coords = np.asarray(coords_zyx, dtype=np.int64)
     labels_arr = np.asarray(labels, dtype=object)
     weights_arr = (np.asarray(weights, dtype=np.float32) if weights is not None
@@ -167,7 +160,7 @@ def collect_training_samples(volume: Volume, coords_zyx: np.ndarray,
                 | (coords[:, 1] < 0) | (coords[:, 1] >= ny)
                 | (coords[:, 2] < 0) | (coords[:, 2] >= nx)).any():
             raise ValueError("Mark Coordinates Beyond Volume")
-    plan = plan or plan_ase(volume, config, os.getcwd())[0]
+    plan = plan or plan_ase(volume, config, app_paths.app_data_root())[0]
     xs, ys, used, used_weights = [], [], [], []
     backend_used = None
     for idx in plan.chunks():
@@ -207,15 +200,17 @@ def read_halo_chunk_local(volume: Volume, plan: ChunkPlan, index_zyx):
     return read_halo_chunk(volume, plan, index_zyx)
 
 
-def train_from_annotations(volume: Volume, store: AnnotationStore,
-                           config: ASEConfig,
-                           model_dir: Optional[str] = None,
-                           plan: Optional[ChunkPlan] = None) -> Dict:
-    coords, labels, weights = store.training_arrays()
+def train_from_samples(volume: Volume, coords_zyx: np.ndarray,
+                       labels: Sequence[str], config: ASEConfig,
+                       sample_weight: Optional[Sequence[float]] = None,
+                       model_dir: Optional[str] = None,
+                       plan: Optional[ChunkPlan] = None) -> Dict:
+    """Train a random forest from explicit labelled coordinates."""
+    coords = np.asarray(coords_zyx, dtype=np.int64)
     if coords.shape[0] < 2:
-        raise ValueError("We need at least two labels.")
-    samples = collect_training_samples(volume, coords, labels, config, plan=plan,
-                                       weights=weights)
+        raise ValueError("We need at least two labelled samples.")
+    samples = collect_training_samples(volume, coords, labels, config,
+                                       plan=plan, weights=sample_weight)
     split = spatial_split(samples["coords_zyx"], samples["y"],
                           block_zyx=config.spatial_block_zyx, seed=config.seed)
     x, y = samples["X"], samples["y"]
@@ -394,9 +389,9 @@ def active_learning_query(out_dir: str, coords_zyx: Optional[np.ndarray] = None,
                           max_queries: int = 64, min_distance_zyx: int = 8,
                           entropy_threshold: Optional[int] = None,
                           class_filter: Optional[Sequence[int]] = None) -> Dict:
-    """Select high-entropy voxels for human labelling.
+    """Select high-entropy voxels for review.
 
-    The query is only a proposal.  No label is invented and no annotation file is
+    The query is only a proposal.  No label is invented and no project data is
     modified.  A stride-based non-maximum suppression reduces clustered queries.
     """
     manifest = read_json(os.path.join(out_dir, "prediction_manifest.json"))

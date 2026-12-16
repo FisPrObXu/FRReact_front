@@ -11,11 +11,8 @@ if not defined PYTHON_EXE (
   exit /b 1
 )
 pushd "%ROOT%"
-rem Workstation policy: CUDA/OpenGL GPU work must prefer the discrete RTX 4070 Ti.
-rem The Python selector verifies this name and refuses to silently use another GPU.
-if not defined FRREACT_GPU_PREFERRED_NAME set "FRREACT_GPU_PREFERRED_NAME=%FRLBM_GPU_PREFERRED_NAME%"
-if not defined FRREACT_GPU_PREFERRED_NAME set "FRREACT_GPU_PREFERRED_NAME=%CTPRO_GPU_PREFERRED_NAME%"
-if not defined FRREACT_GPU_PREFERRED_NAME set "FRREACT_GPU_PREFERRED_NAME=NVIDIA GeForce RTX 4070 Ti"
+rem GPU auto-detection is the release default.  Set
+rem FRREACT_FRONT_GPU_PREFERRED_NAME explicitly only to pin a specific device.
 "%PYTHON_EXE%" -m frreact_workbench %*
 set "EXITCODE=%ERRORLEVEL%"
 popd

@@ -18,6 +18,7 @@ from typing import Dict, Iterable, Optional, Sequence, Tuple
 import numpy as np
 
 from ..branding import GPU_PREFERRED_NAME_ENVS
+from . import app_paths
 
 try:  # psutil is optional at import time for the Dragonfly host environment
     import psutil  # type: ignore
@@ -206,7 +207,7 @@ def measure_budget(output_path: Optional[str] = None,
     return ResourceBudget(
         total_ram_bytes=total_ram_bytes(),
         available_ram_bytes=available_ram_bytes(),
-        free_disk_bytes=disk_free_bytes(output_path or os.getcwd()),
+        free_disk_bytes=disk_free_bytes(output_path or app_paths.app_data_root()),
         total_vram_bytes=_safe_int(gpu.get("total_bytes")),
         free_vram_bytes=_safe_int(gpu.get("free_bytes")),
         logical_cpus=cpu_count(True),

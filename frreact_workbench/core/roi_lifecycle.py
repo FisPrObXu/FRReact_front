@@ -1,4 +1,4 @@
-"""ROI deletion with dependent hydraulic/annotation cleanup.
+"""ROI deletion with dependent hydraulic cleanup.
 
 A hydraulic assignment is replayed from its recorded target mask and source ROI
 IDs.  Legacy assignments that predate those fields cannot be attributed safely;
@@ -489,11 +489,6 @@ def delete_rois(project, roi_ids: Sequence[str], *, volume=None,
                 pass
     if hasattr(project.rois, "clear_undo"):
         project.rois.clear_undo()
-    retired_regions: List[str] = []
-    try:
-        retired_regions = project.annotation_store().remove_regions_by_source_roi(wanted)
-    except Exception as exc:  # noqa: BLE001
-        unresolved.append("annotation_cleanup_failed:%s" % exc)
     # Derived arrays are not authoritative after the ROI set changes.
     for name in ("rock_phase_labels.raw", "flow_model_labels.raw",
                  "porosity_map.raw", "permeability_map.raw"):
@@ -523,6 +518,5 @@ def delete_rois(project, roi_ids: Sequence[str], *, volume=None,
             "removed_assignment_count": len(assignments_before) - len(hm.assignments),
             "cleared_outside_valid_source_voxels": cleared_outside,
             "unresolved_assignments": unresolved,
-            "retired_annotation_regions": retired_regions,
             "remaining_roi_ids": sorted(remaining_ids),
             "warnings": warnings}

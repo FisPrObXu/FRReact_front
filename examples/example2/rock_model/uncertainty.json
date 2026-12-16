@@ -4,5 +4,5 @@
     2,
     3
   ],
-  "note": "Solve uncertain scenarios separately and retain individual permeability results."
+  "note": "The UNCERTAIN scenario needs to be solved separately and not integrated into a single king."
 }

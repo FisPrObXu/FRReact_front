@@ -121,7 +121,7 @@ def test_probe_click_reports_voxel_value_and_rois(window, app):
     window.sliders["z"].setValue(4)
     app.processEvents()
     x, y, z = 6, 7, 4
-    row = (volume.shape[1] - 1 - y) if window.axis_up.isChecked() else y
+    row = y
     window.on_probe_clicked("z", {"x": x, "y": row, "view_axis": "z",
                                   "slice_index": z})
     app.processEvents()

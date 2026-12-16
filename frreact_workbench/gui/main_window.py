@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import base64
 import hashlib
 import json
 import shutil
@@ -13,31 +14,34 @@ from datetime import datetime
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QColorDialog,
-                               QComboBox, QDoubleSpinBox,
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QGuiApplication
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,
+                               QComboBox, QDoubleSpinBox, QFrame,
                                QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QProgressDialog, QPushButton, QSlider, QSpinBox,
-                               QSplitter, QStatusBar, QTabWidget, QTableWidget,
-                               QTableWidgetItem, QTextEdit, QToolBar, QVBoxLayout,
-                               QWidget)
+                               QProgressDialog, QPushButton, QScrollArea, QSizePolicy,
+                               QSlider, QSpinBox, QSplitter, QStatusBar, QTabWidget,
+                               QTableWidget, QTableWidgetItem, QTextEdit, QToolBar,
+                               QVBoxLayout, QWidget)
+from .flow_layout import FlowLayout
+from .responsive import fit_splitter_sizes, fit_window_geometry
 
 from .. import APP_TITLE, DISPLAY_NAME, DISPLAY_SUBTITLE, DISPLAY_SUBTITLE_ZH, __version__
 from ..branding import PLATFORM_NAME, PLATFORM_VERSION, build_info
 from ..core.dataset import DatasetManifest, Volume
+from ..core import app_paths
 from ..core import backend as backend_probe
+from ..core.settings import SettingsStore
 from ..core.flow import default_regions
 from ..core.histogram import (Histogram, integer_phase_ranges, normalize_integer_thresholds,
                               recommend)
 from ..core.hydraulic import (DOMAIN_IDS, HYDRAULIC_DOMAINS, PROVENANCE_NAMES,
                               HydraulicError, flatten_bbox_zyx)
 from ..core.labels import PHASE_COLORS, RockModel, RockPhase, build_rock_labels
-from ..core.selection import (SelectionError, component_at, mask_to_runs,
-                              runs_to_mask, select_attenuation_class,
-                              selection_stats)
+from ..core.selection import (SelectionError, component_at,
+                              select_attenuation_class, selection_stats)
 from ..core.pipeline import (PipelineError, build_model_from_histogram, compute_region,
                              compute_structure_region, export_project,
                              phases_from_thresholds, roi_class_counts, roi_histogram)
@@ -53,45 +57,28 @@ from .dialogs import (ASEDialog, DragonflyImportDialog, HydraulicClearDialog,
                       NewProjectDialog, StructureExportDialog)
 from .histogram_view import HistogramView
 from .lut import available_lut_names, resample_rgb
-from .viewer3d import MODES, ThreeDViewModel, Vtk3DView
+from .viewer3d import (MODES, ThreeDViewModel, Vtk3DView, compute_preview_stride,
+                       sample_indices)
 
-ANNOTATION_CLASS_COLORS = {
-    "Pore candidate": "#5dade2",
-    "Attenuation A": "#f5b041",
-    "Attenuation B": "#58d68d",
-    "Attenuation C": "#af7ac5",
-    "High attenuation inclusion": "#e74c3c",
-    "Uncertain": "#a6acaf",
-}
-ANNOTATION_CLASS_IDS = {name: i + 1 for i, name in enumerate(ANNOTATION_CLASS_COLORS)}
-
-HANDOFF_OUT_ROOT = os.path.abspath(os.path.join(
-    os.path.dirname(__file__), os.pardir, os.pardir, "exports", "handoff"))
+HANDOFF_OUT_ROOT = app_paths.default_handoff_root()
 _HANDOFF_BUILDER = None
 
 
 def _handoff_builder():
-    """Reuse scripts/handoff_structure_package.py in-process (no second implementation)."""
+    """Use the packaged first-party handoff builder module."""
     global _HANDOFF_BUILDER
     if _HANDOFF_BUILDER is None:
-        import importlib.util
-        path = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), os.pardir, os.pardir, "scripts",
-            "handoff_structure_package.py"))
-        if not os.path.isfile(path):
-            raise RuntimeError("Hand over package script does not exist: %s" % path)
-        spec = importlib.util.spec_from_file_location("frreact_handoff_builder", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        from ..core import handoff_structure_package as module
         _HANDOFF_BUILDER = module
     return _HANDOFF_BUILDER
+
 HYDRAULIC_COLORS = {0: "#a6acaf", 1: "#5dade2", 2: "#f5b041",
                     3: "#58d68d", 4: "#7f8c8d", 5: "#ec7063"}
 
 
 def _preview_budget_voxels() -> int:
     """Resource-derived 3-D preview budget (not an import/analysis cap)."""
-    budget = measure_budget(os.getcwd())
+    budget = measure_budget(app_paths.app_data_root())
     # A surface/preview copy is several times heavier than one source voxel.
     return max(8_000_000, int(max(1, budget.ram_working_bytes) // 64))
 
@@ -103,12 +90,28 @@ def _phase_color(phase) -> QColor:
         return QColor(200, 200, 200)
 
 
+class RoiListWidget(QListWidget):
+    """ROI list with an explicit blank-area click meaning clear selection."""
+
+    blankClicked = Signal()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self.itemAt(event.position().toPoint()) is None:
+            self.clearSelection()
+            self.setCurrentItem(None)
+            self.blankClicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class WorkbenchWindow(QMainWindow):
     def __init__(self, project: Optional[Project] = None):
         super().__init__()
         self.setWindowTitle("%s v%s — CT Explorer / Rock Modeler"
                              % (APP_TITLE, __version__))
         self.resize(1500, 940)
+        self.setMinimumSize(640, 420)
         self.project: Optional[Project] = None
         self.volume: Optional[Volume] = None
         self.hist: Optional[Histogram] = None
@@ -123,22 +126,145 @@ class WorkbenchWindow(QMainWindow):
         self._active_thresholds: List[float] = []
         self._last_bands: List[Dict] = []
         self._last_peaks: List[float] = []
-        self._annotation_colors = dict(ANNOTATION_CLASS_COLORS)
-        self._annotation_dirty = False
-        self._pending_annotation: Optional[Dict] = None
+        # Display-only view state.  Rotations are independent per 2-D page.
+        self._view_rotations: Dict[str, int] = {"z": 0, "y": 0, "x": 0}
+        # Unified ROI selection: stable roi_id target, separate from list focus.
+        self._active_roi_id: Optional[str] = None
+        self._updating_roi_list = False
+        # 3-D preview target/scene state.
+        self.view3d_model: Optional[ThreeDViewModel] = None
+        self.view3d_bbox = None
+        self.view3d_auto_crop = True
+        self.view3d_target_id: Optional[str] = None
+        self._view3d_camera_ready = False
+        self._view3d_pending_camera = False
+        self._view3d_reloading = False
+        self._view3d_render_cache = None
+        self._view3d_target_key = None
+        self._loading_project = False
+        # Responsive layout state.
+        self._has_saved_geometry = False
+        self._applying_splitter = False
+        self._splitter_user_sizes: Optional[List[int]] = None
+        self._splitter_memory: List[int] = [330, 760, 420]
+        self._splitter_applied_width = 0
+        self._layout_correction_pending = False
+        self._first_show_handled = False
+        self._screen_signals_connected = False
+        self._connected_screens: List[object] = []
+        self._left_last_width = 330
+        self._right_last_width = 420
+        self._settings = SettingsStore()
+        self._last_directory = str(self._settings.get("last_directory") or "")
         self._build_ui()
         self._build_actions()
+        self._restore_settings()
         if project is not None:
             self.set_project(project)
         else:
             QTimer.singleShot(0, self.refresh_backend)
 
     # ------------------------------------------------------------------ UI
+    @staticmethod
+    def _make_scroll_area(content: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        # Wrapping controls should fit; AsNeeded is a fallback for unusually
+        # large font metrics so no control becomes unreachable.
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setMinimumWidth(0)
+        content.setMinimumWidth(0)
+        content.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        scroll.setWidget(content)
+        return scroll
+
+    @staticmethod
+    def _flow_container(items, *, spacing: int = 6, margins=(0, 0, 0, 0)) -> QWidget:
+        container = QWidget()
+        flow = FlowLayout(container, margin=0, h_spacing=spacing, v_spacing=spacing)
+        flow.setContentsMargins(*margins)
+        for item in items:
+            if isinstance(item, QWidget):
+                flow.addWidget(item)
+            elif isinstance(item, str):
+                flow.addWidget(QLabel(item))
+        container.setLayout(flow)
+        container.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        container.setMinimumWidth(0)
+        return container
+
+    def _wrap_labels(self, root: QWidget, *, min_length: int = 14) -> None:
+        for label in root.findChildren(QLabel):
+            text = label.text() or ""
+            if "\n" in text or len(text) >= min_length or " " in text:
+                label.setWordWrap(True)
+
+    def _compact_side_controls(self, root: QWidget) -> None:
+        """Let narrow side panels wrap/shrink instead of clipping off-screen."""
+        for combo in root.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(
+                QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(7)
+            policy = combo.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Expanding)
+            combo.setSizePolicy(policy)
+        for tabs in root.findChildren(QTabWidget):
+            tabs.setUsesScrollButtons(True)
+            bar = tabs.tabBar()
+            bar.setExpanding(False)
+            bar.setElideMode(Qt.ElideRight)
+        for widget in list(root.findChildren(QCheckBox)) + list(
+                root.findChildren(QPushButton)):
+            if widget.minimumSizeHint().width() > 140:
+                policy = widget.sizePolicy()
+                policy.setHorizontalPolicy(QSizePolicy.Ignored)
+                widget.setSizePolicy(policy)
+                widget.setMinimumWidth(0)
+        for label in root.findChildren(QLabel):
+            text = label.text() or ""
+            if text and (len(text) >= 12 or " " in text):
+                label.setWordWrap(True)
+            if label.minimumSizeHint().width() > 160:
+                policy = label.sizePolicy()
+                policy.setHorizontalPolicy(QSizePolicy.Ignored)
+                label.setSizePolicy(policy)
+                label.setMinimumWidth(0)
+        for form in root.findChildren(QFormLayout):
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        for box in root.findChildren(QGroupBox):
+            policy = box.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Ignored)
+            box.setSizePolicy(policy)
+            box.setMinimumWidth(0)
+
     def _build_ui(self) -> None:
+        left_content = self._build_left_panel()
+        center = self._build_center_panel()
+        right_content = self._build_right_panel()
+        self._wrap_labels(left_content)
+        self._wrap_labels(right_content)
+        self._compact_side_controls(left_content)
+        self._compact_side_controls(right_content)
+        self.left_scroll = self._make_scroll_area(left_content)
+        self.right_scroll = self._make_scroll_area(right_content)
+        self.left_scroll.setMinimumWidth(190)
+        self.right_scroll.setMinimumWidth(210)
+        self.left_panel_content = left_content
+        self.right_panel_content = right_content
         splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(self._build_left_panel())
-        splitter.addWidget(self._build_center_panel())
-        splitter.addWidget(self._build_right_panel())
+        splitter.addWidget(self.left_scroll)
+        splitter.addWidget(center)
+        splitter.addWidget(self.right_scroll)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setChildrenCollapsible(False)
+        splitter.splitterMoved.connect(self._on_splitter_moved)
+        self.main_splitter = splitter
+        self.center_panel = center
         splitter.setSizes([330, 760, 420])
         self.setCentralWidget(splitter)
         self.setStatusBar(QStatusBar())
@@ -146,6 +272,325 @@ class WorkbenchWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.version_label)
         self.statusBar().showMessage("%s v%s is ready. Create or open a project."
                                      % (APP_TITLE, __version__))
+
+    # ------------------------------------------------------ responsive UI
+    def _available_geometry(self) -> QRect:
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return QRect(0, 0, 1366, 728)
+        return screen.availableGeometry()
+
+    @staticmethod
+    def _rect_tuple(rect: QRect):
+        return (int(rect.x()), int(rect.y()), int(rect.width()), int(rect.height()))
+
+    def _connect_screen_signals(self, screen) -> None:
+        if screen is None or screen in self._connected_screens:
+            return
+        self._connected_screens.append(screen)
+        for signal in (getattr(screen, "availableGeometryChanged", None),
+                       getattr(screen, "geometryChanged", None),
+                       getattr(screen, "logicalDotsPerInchChanged", None),
+                       getattr(screen, "physicalDotsPerInchChanged", None)):
+            if signal is None:
+                continue
+            try:
+                signal.connect(self._on_screen_metrics_changed)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _init_screen_connections(self) -> None:
+        if not self._screen_signals_connected:
+            self._screen_signals_connected = True
+            app = QApplication.instance()
+            if app is not None:
+                for name in ("primaryScreenChanged", "screenAdded", "screenRemoved"):
+                    signal = getattr(app, name, None)
+                    if signal is not None:
+                        try:
+                            signal.connect(self._on_screens_changed)
+                        except Exception:  # noqa: BLE001
+                            pass
+        self._connect_screen_signals(self.screen())
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_window_screen_connected", False):
+            self._window_screen_connected = True
+            try:
+                handle.screenChanged.connect(self._on_window_screen_changed)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_screens_changed(self, *args) -> None:
+        for screen in QApplication.screens():
+            self._connect_screen_signals(screen)
+        self._schedule_layout_correction()
+
+    def _on_window_screen_changed(self, screen) -> None:
+        self._connect_screen_signals(screen)
+        self._schedule_layout_correction()
+
+    def _on_screen_metrics_changed(self, *args) -> None:
+        self._schedule_layout_correction()
+
+    def _schedule_layout_correction(self) -> None:
+        if self._layout_correction_pending:
+            return
+        self._layout_correction_pending = True
+
+        def _run():
+            self._layout_correction_pending = False
+            self._ensure_window_on_screen()
+            self._reflow_splitter_for_width(force=True)
+
+        QTimer.singleShot(0, _run)
+
+    def _fit_current_window(self, *, initial: bool = False) -> None:
+        avail = self._available_geometry()
+        saved = None
+        if not initial and not self.isMaximized() and not self.isFullScreen():
+            g = self.geometry()
+            saved = (g.x(), g.y(), g.width(), g.height())
+        rect = fit_window_geometry(
+            self._rect_tuple(avail), (1500, 940), saved,
+            min_size=(640, 420), margin=12)
+        if self.isMaximized() or self.isFullScreen():
+            return
+        current = (self.x(), self.y(), self.width(), self.height())
+        if current != rect:
+            self.setGeometry(*rect)
+
+    def _ensure_window_on_screen(self) -> None:
+        self._fit_current_window(initial=False)
+
+    def _visible_panel_sizes(self) -> List[int]:
+        sizes = list(self.main_splitter.sizes()) if hasattr(self, "main_splitter") else [330, 760, 420]
+        while len(sizes) < 3:
+            sizes.append(0)
+        return sizes[:3]
+
+    def _panel_visible(self, scroll) -> bool:
+        return bool(scroll is not None and not scroll.isHidden())
+
+    def _apply_splitter_layout(self, total_width: Optional[int] = None) -> None:
+        if not hasattr(self, "main_splitter"):
+            return
+        total = int(total_width if total_width is not None else self.main_splitter.width())
+        if total <= 1:
+            total = max(300, self.width() - 24)
+        left_visible = self._panel_visible(getattr(self, "left_scroll", None))
+        right_visible = self._panel_visible(getattr(self, "right_scroll", None))
+        min_left = 220 if left_visible else 0
+        min_right = 240 if right_visible else 0
+        if not left_visible and not right_visible:
+            sizes = [0, total, 0]
+        elif not left_visible:
+            base = [self._left_last_width, self._splitter_memory[1], self._splitter_memory[2]]
+            fitted = fit_splitter_sizes(total, [0, base[1], max(min_right, self._right_last_width)],
+                                        min_center=320, min_left=0, min_right=min_right)
+            sizes = [0, fitted[1], fitted[2]]
+            sizes[1] = total - sizes[2]
+        elif not right_visible:
+            fitted = fit_splitter_sizes(total, [max(min_left, self._left_last_width),
+                                                self._splitter_memory[1], 0],
+                                        min_center=320, min_left=min_left, min_right=0)
+            sizes = [fitted[0], fitted[1], 0]
+            sizes[1] = total - sizes[0]
+        else:
+            base = self._splitter_user_sizes or self._splitter_memory
+            if base and len(base) == 3 and all(base):
+                base = list(base)
+            else:
+                base = None
+            sizes = fit_splitter_sizes(total, base, min_center=320,
+                                       min_left=min_left, min_right=min_right)
+            if sum(sizes) != total:
+                sizes[1] = max(1, total - sizes[0] - sizes[2])
+        self._applying_splitter = True
+        try:
+            self.main_splitter.setSizes([int(v) for v in sizes])
+            self._splitter_applied_width = total
+        finally:
+            self._applying_splitter = False
+        if left_visible and sizes[0] > 0:
+            self._left_last_width = int(sizes[0])
+        if right_visible and sizes[2] > 0:
+            self._right_last_width = int(sizes[2])
+        if left_visible and right_visible:
+            self._splitter_memory = [int(sizes[0]), int(sizes[1]), int(sizes[2])]
+        self._update_panel_actions()
+
+    def _reflow_splitter_for_width(self, force: bool = False) -> None:
+        if not hasattr(self, "main_splitter") or self.isMaximized() and not force:
+            # Maximised windows still need valid panels after a DPI change.
+            if not hasattr(self, "main_splitter"):
+                return
+        width = self.main_splitter.width()
+        if width <= 1:
+            return
+        if not force and width == self._splitter_applied_width:
+            return
+        self._apply_splitter_layout(width)
+
+    def _on_splitter_moved(self, pos: int, index: int) -> None:
+        if self._applying_splitter:
+            return
+        sizes = self._visible_panel_sizes()
+        if sizes[0] > 0:
+            self._left_last_width = sizes[0]
+        if sizes[2] > 0:
+            self._right_last_width = sizes[2]
+        if sizes[1] > 0 and (sizes[0] > 0 or sizes[2] > 0):
+            self._splitter_user_sizes = list(sizes)
+            self._splitter_memory = list(sizes)
+        self._splitter_applied_width = self.main_splitter.width()
+        self._update_panel_actions()
+
+    def _toggle_left_panel(self, visible: Optional[bool] = None) -> None:
+        if not hasattr(self, "left_scroll"):
+            return
+        target = (not self._panel_visible(self.left_scroll)) if visible is None else bool(visible)
+        self.left_scroll.setVisible(target)
+        self._splitter_user_sizes = None
+        self._apply_splitter_layout()
+        self._update_panel_actions()
+
+    def _toggle_right_panel(self, visible: Optional[bool] = None) -> None:
+        if not hasattr(self, "right_scroll"):
+            return
+        target = (not self._panel_visible(self.right_scroll)) if visible is None else bool(visible)
+        self.right_scroll.setVisible(target)
+        self._splitter_user_sizes = None
+        self._apply_splitter_layout()
+        self._update_panel_actions()
+
+    def _update_panel_actions(self) -> None:
+        if hasattr(self, "act_left_panel") and hasattr(self, "left_scroll"):
+            self.act_left_panel.blockSignals(True)
+            self.act_left_panel.setChecked(self._panel_visible(self.left_scroll))
+            self.act_left_panel.blockSignals(False)
+        if hasattr(self, "act_right_panel") and hasattr(self, "right_scroll"):
+            self.act_right_panel.blockSignals(True)
+            self.act_right_panel.setChecked(self._panel_visible(self.right_scroll))
+            self.act_right_panel.blockSignals(False)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._init_screen_connections()
+        if not self._first_show_handled:
+            self._first_show_handled = True
+            self._fit_current_window(initial=not self._has_saved_geometry)
+            QTimer.singleShot(0, lambda: self._apply_splitter_layout())
+            QTimer.singleShot(0, self._ensure_window_on_screen)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if getattr(self, "_first_show_handled", False):
+            self._reflow_splitter_for_width(force=False)
+
+    def _restore_settings(self) -> None:
+        geometry = str(self._settings.get("window_geometry") or "")
+        self._has_saved_geometry = bool(geometry)
+        if geometry:
+            try:
+                self.restoreGeometry(QByteArray.fromBase64(geometry.encode("ascii")))
+            except Exception:  # noqa: BLE001
+                pass
+        state = str(self._settings.get("window_state") or "")
+        if state:
+            try:
+                self.restoreState(QByteArray.fromBase64(state.encode("ascii")))
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            saved_split = self._settings.get("splitter_sizes")
+            if isinstance(saved_split, (list, tuple)) and len(saved_split) == 3:
+                vals = [int(v) for v in saved_split]
+                if sum(vals) > 0:
+                    self._splitter_memory = vals
+        except Exception:  # noqa: BLE001
+            pass
+        if hasattr(self, "native_backend_combo"):
+            idx = self.native_backend_combo.findData(
+                str(self._settings.get("native_backend") or "native"))
+            if idx >= 0:
+                self.native_backend_combo.blockSignals(True)
+                self.native_backend_combo.setCurrentIndex(idx)
+                self.native_backend_combo.blockSignals(False)
+        # Overlay switches are session display state only: always start off.
+        if hasattr(self, "show_rock"):
+            self.show_rock.setChecked(False)
+        if hasattr(self, "show_hydraulic"):
+            self.show_hydraulic.setChecked(False)
+        left_visible = self._settings.get("left_panel_visible")
+        right_visible = self._settings.get("right_panel_visible")
+        if hasattr(self, "left_scroll") and left_visible is not None:
+            self.left_scroll.setVisible(bool(left_visible))
+        if hasattr(self, "right_scroll") and right_visible is not None:
+            self.right_scroll.setVisible(bool(right_visible))
+        if not self._has_saved_geometry:
+            self._fit_current_window(initial=True)
+        else:
+            self._fit_current_window(initial=False)
+        self._refresh_recent_menu()
+        self._reset_project_display_state()
+        self._update_panel_actions()
+
+    def _save_settings(self) -> None:
+        try:
+            self._settings.set(
+                "window_geometry",
+                bytes(self.saveGeometry().toBase64()).decode("ascii"))
+            self._settings.set(
+                "window_state",
+                bytes(self.saveState().toBase64()).decode("ascii"))
+            sizes = self._visible_panel_sizes()
+            if sizes[1] > 0:
+                if sizes[0] > 0:
+                    self._left_last_width = sizes[0]
+                if sizes[2] > 0:
+                    self._right_last_width = sizes[2]
+                if sizes[0] > 0 and sizes[2] > 0:
+                    self._splitter_memory = list(sizes)
+                    if self._splitter_user_sizes is None:
+                        self._splitter_user_sizes = list(sizes)
+            self._settings.set("splitter_sizes", list(self._splitter_memory))
+            if hasattr(self, "left_scroll"):
+                self._settings.set("left_panel_visible", self._panel_visible(self.left_scroll))
+            if hasattr(self, "right_scroll"):
+                self._settings.set("right_panel_visible", self._panel_visible(self.right_scroll))
+            if hasattr(self, "native_backend_combo"):
+                self._settings.set("native_backend",
+                                   self.native_backend_combo.currentData())
+            if self._last_directory:
+                self._settings.set("last_directory", self._last_directory)
+            self._settings.save()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _refresh_recent_menu(self) -> None:
+        menu = getattr(self, "recent_menu", None)
+        if menu is None:
+            return
+        menu.clear()
+        items = self._settings.recent_projects()
+        if not items:
+            action = menu.addAction("No recent projects")
+            action.setEnabled(False)
+            return
+        for path in items[:8]:
+            action = menu.addAction(path)
+            action.triggered.connect(
+                lambda checked=False, target=path: self.open_project_path(target))
+
+    def _delivery_root(self) -> str:
+        if app_paths.is_installed_layout():
+            return app_paths.default_handoff_root(
+                self.project.root_dir if self.project is not None else None)
+        return HANDOFF_OUT_ROOT
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._save_settings()
+        super().closeEvent(event)
 
     def _build_left_panel(self) -> QWidget:
         panel = QWidget()
@@ -160,46 +605,37 @@ class WorkbenchWindow(QMainWindow):
         self.backend_label.setWordWrap(True)
         self.backend_label.setStyleSheet("color: #b9770e;")
         data_layout.addWidget(self.backend_label)
-        backend_row = QHBoxLayout()
         self.btn_backend_probe = QPushButton("Retest Backend")
-        self.btn_bridge_info = QPushButton("Bridge diagnostics...")
+        self.btn_bridge_info = QPushButton("Bridge Diagnostics")
         self.btn_bridge_info.setToolTip(
             "Check bridge status and control counter diagnostic orders; read daily Channel/ROI Here you go. Dragonfly Apply Inline Plugins")
-        backend_row.addWidget(self.btn_backend_probe)
-        backend_row.addWidget(self.btn_bridge_info)
-        backend_row.addStretch(1)
-        data_layout.addLayout(backend_row)
+        data_layout.addWidget(self._flow_container(
+            [self.btn_backend_probe, self.btn_bridge_info]))
         self.btn_backend_probe.clicked.connect(self.refresh_backend)
         self.btn_bridge_info.clicked.connect(self.show_bridge_command)
         layout.addWidget(self.dataset_box)
 
-        import_row = QHBoxLayout()
-        self.btn_import_dragonfly = QPushButton("Import from Dragonfly...")
+        self.btn_import_dragonfly = QPushButton("Import Dragonfly Channel")
         self.btn_import_dragonfly.setToolTip("List real Channel, create a restricted subset after confirming source and space properties")
-        import_row.addWidget(self.btn_import_dragonfly)
-        import_row.addStretch(1)
-        data_layout.addLayout(import_row)
+        data_layout.addWidget(self._flow_container([self.btn_import_dragonfly]))
         self.btn_import_dragonfly.clicked.connect(self.import_from_dragonfly)
 
-        roi_box = QGroupBox("ROI (XY/XZ/YZ Three Directions)")
+        roi_box = QGroupBox("ROI")
+        roi_box.setToolTip("ROI plane controls, draw tools, and ROI list (XY / XZ / YZ).")
         roi_layout = QVBoxLayout(roi_box)
-        plane_row = QHBoxLayout()
-        plane_row.addWidget(QLabel("Draw Plane"))
         self.roi_plane_combo = QComboBox()
         self.roi_plane_combo.addItems(["XY", "XZ", "YZ"])
         self.roi_plane_combo.setToolTip(
             "XY sets depth along Z, XZ along Y, and YZ along X.")
         self.roi_plane_combo.currentTextChanged.connect(self.on_roi_plane_changed)
-        plane_row.addWidget(self.roi_plane_combo)
         self.roi_plane_hint = QLabel("")
         self.roi_plane_hint.setWordWrap(True)
-        plane_row.addWidget(self.roi_plane_hint, 1)
         self.btn_roi_help = QPushButton("ROI Help")
         self.btn_roi_help.clicked.connect(self.show_roi_help)
-        plane_row.addWidget(self.btn_roi_help)
-        roi_layout.addLayout(plane_row)
+        roi_layout.addWidget(self._flow_container(
+            [QLabel("Draw Plane"), self.roi_plane_combo, self.btn_roi_help,
+             self.roi_plane_hint]))
 
-        tools = QHBoxLayout()
         self.btn_navigate = QPushButton("Selection")
         self.btn_rect = QPushButton("Draw Cube")
         self.btn_rect.setToolTip(
@@ -208,142 +644,75 @@ class WorkbenchWindow(QMainWindow):
         self.btn_rect_cuboid = QPushButton("Draw Cuboid")
         self.btn_rect_cuboid.setToolTip(
             "Free to drag rectangles on the selected plane; three axes may be different in length.")
-        self.btn_annotate = QPushButton("Annotation Brush")
-        self.btn_annotate.setToolTip(
-            "Annotation Mode only: First class/diameter/2D or 3D, then draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, draw, type, type, type, type, type, or 3D in any view"
-            "Right-click erases; the left key is also erased after ticking ” Left-key = Erasing Mode ”. Middle-key smoothing, rolling-wheel scaling;"
-            "The mouse is released to save a thin brush.")
         self.btn_probe = QPushButton("Probe")
         self.btn_probe.setToolTip(
             "Click a slice to inspect voxel indices, position, intensity, phase, ROI and hydraulic domain. "
             "Right-click to clear the marker. Click Probe again or press Esc to exit.")
         for btn in (self.btn_navigate, self.btn_rect, self.btn_rect_cuboid,
-                    self.btn_annotate, self.btn_probe):
+                    self.btn_probe):
             btn.setCheckable(True)
-            tools.addWidget(btn)
         self.btn_navigate.setChecked(True)
-        roi_layout.addLayout(tools)
+        roi_layout.addWidget(self._flow_container(
+            [self.btn_navigate, self.btn_rect, self.btn_rect_cuboid,
+             self.btn_probe]))
         # Clicking the active tool button returns to the navigation tool so
-        # Probe / annotation mode can always be exited from the same button.
+        # Probe mode can always be exited from the same button.
         self.btn_navigate.clicked.connect(lambda: self._click_tool_button("navigate"))
         self.btn_rect.clicked.connect(lambda: self._click_tool_button("rectangle"))
         self.btn_rect_cuboid.clicked.connect(
             lambda: self._click_tool_button("rectangle_cuboid"))
-        self.btn_annotate.clicked.connect(
-            lambda: self._click_tool_button("annotation"))
         self.btn_probe.clicked.connect(lambda: self._click_tool_button("probe"))
 
-        fixed_row = QHBoxLayout()
-        fixed_row.addWidget(QLabel("Current slice on the perpendicular axis"))
         self.fixed_index_spin = QSpinBox()
         self.fixed_index_spin.setRange(0, 0)
         self.fixed_index_spin.valueChanged.connect(self.on_fixed_index_changed)
-        fixed_row.addWidget(self.fixed_index_spin)
         self.fixed_axis_label = QLabel("Z")
-        fixed_row.addWidget(self.fixed_axis_label)
-        roi_layout.addLayout(fixed_row)
+        roi_layout.addWidget(self._flow_container(
+            [QLabel("Current slice on the perpendicular axis"),
+             self.fixed_index_spin, self.fixed_axis_label]))
 
-        z_row = QHBoxLayout()
         self.z_start_spin = QSpinBox(); self.z_start_spin.setRange(0, 999999)
         self.z_end_spin = QSpinBox(); self.z_end_spin.setRange(1, 1000000)
         self.normal_start_label = QLabel("Start slice")
         self.normal_end_label = QLabel("End slice (exclusive)")
-        z_row.addWidget(self.normal_start_label); z_row.addWidget(self.z_start_spin)
-        z_row.addWidget(self.normal_end_label); z_row.addWidget(self.z_end_spin)
-        roi_layout.addLayout(z_row)
+        roi_layout.addWidget(self._flow_container(
+            [self.normal_start_label, self.z_start_spin,
+             self.normal_end_label, self.z_end_spin]))
         self.roi_name_edit = QLabel("Draw a shape, then set its depth to create a 3D ROI.")
         roi_layout.addWidget(self.roi_name_edit)
-
-        annot_row = QHBoxLayout()
-        annot_row.addWidget(QLabel("Annotation Class"))
-        self.annotation_label = QComboBox()
-        self.annotation_label.setEditable(True)
-        self.annotation_label.addItems(list(ANNOTATION_CLASS_COLORS.keys()))
-        self.annotation_label.setToolTip(
-            "Category names may be edited; they may not be automatically written as mineral names only as monitoring training labels.")
-        self.annotation_label.currentTextChanged.connect(
-            lambda _text: self._apply_brush_radius())
-        annot_row.addWidget(self.annotation_label, 1)
-        self.btn_annotation_color = QPushButton("Colour...")
-        self.btn_annotation_color.setToolTip("Change the colour of the current label category")
-        self.btn_annotation_color.clicked.connect(self.choose_annotation_color)
-        annot_row.addWidget(self.btn_annotation_color)
-        self.btn_annotation_help = QPushButton("Brush Help")
-        self.btn_annotation_help.clicked.connect(self.show_brush_help)
-        annot_row.addWidget(self.btn_annotation_help)
-        roi_layout.addLayout(annot_row)
-
-        brush_row = QHBoxLayout()
-        brush_row.addWidget(QLabel("Brush diameter (voxels)"))
-        self.brush_spin = QSpinBox()
-        self.brush_spin.setRange(1, 256)
-        self.brush_spin.setValue(5)
-        self.brush_spin.valueChanged.connect(self._apply_brush_radius)
-        brush_row.addWidget(self.brush_spin)
-        self.brush_size_label = QLabel("")
-        brush_row.addWidget(self.brush_size_label, 1)
-        roi_layout.addLayout(brush_row)
-        brush_mode_row = QHBoxLayout()
-        self.brush_mode_combo = QComboBox()
-        self.brush_mode_combo.addItems(["2D Current Slice", "3D volume"])
-        self.brush_mode_combo.setToolTip("Default 2D; 3D is written only at the depth set, without crowding out the whole volume.")
-        self.brush_mode_combo.currentTextChanged.connect(self._apply_brush_radius)
-        brush_mode_row.addWidget(self.brush_mode_combo)
-        brush_mode_row.addWidget(QLabel("Brush depth (voxels)"))
-        self.brush_depth_spin = QSpinBox()
-        self.brush_depth_spin.setRange(1, 512)
-        self.brush_depth_spin.setValue(1)
-        self.brush_depth_spin.valueChanged.connect(self._apply_brush_radius)
-        brush_mode_row.addWidget(self.brush_depth_spin)
-        roi_layout.addLayout(brush_mode_row)
-        self.annotation_erase_toggle = QCheckBox("Left = Eraser Mode")
-        self.annotation_erase_toggle.setToolTip(
-            "Left drags and removes the note after the ticking; left draws when not ticking, and right always erases.")
-        roi_layout.addWidget(self.annotation_erase_toggle)
-        provenance_row = QHBoxLayout()
-        provenance_row.addWidget(QLabel("Annotation Source"))
-        self.annotation_provenance_combo = QComboBox()
-        for _key in (1, 2, 3):
-            self.annotation_provenance_combo.addItem(PROVENANCE_NAMES[_key], _key)
-        self.annotation_provenance_combo.setToolTip(
-            "manual_confirmed has the highest priority; weak labels can use lower training weights.")
-        provenance_row.addWidget(self.annotation_provenance_combo, 1)
-        provenance_row.addWidget(QLabel("Training Weight"))
-        self.annotation_weight_spin = QDoubleSpinBox()
-        self.annotation_weight_spin.setRange(0.01, 1.0)
-        self.annotation_weight_spin.setDecimals(2)
-        self.annotation_weight_spin.setValue(1.0)
-        provenance_row.addWidget(self.annotation_weight_spin)
-        roi_layout.addLayout(provenance_row)
-        self.roi_list = QListWidget()
+        self.roi_list = RoiListWidget()
+        self.roi_list.setObjectName("roiList")
         self.roi_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.roi_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.roi_list.setMinimumHeight(92)
+        self.roi_list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.roi_list.customContextMenuRequested.connect(self._roi_list_context_menu)
+        self.roi_list.blankClicked.connect(self.clear_roi_selection)
+        self.roi_list.itemClicked.connect(self._on_roi_item_clicked)
+        self.roi_list.itemSelectionChanged.connect(self._on_roi_selection_changed)
         self.roi_delete_action = QAction(self.roi_list)
         self.roi_delete_action.setShortcut(QKeySequence.Delete)
         self.roi_delete_action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
         self.roi_delete_action.triggered.connect(self.delete_selected_rois)
         self.roi_list.addAction(self.roi_delete_action)
-        roi_layout.addWidget(self.roi_list)
-        roi_btns = QHBoxLayout()
+        roi_layout.addWidget(self.roi_list, 1)
+        self.roi_selection_label = QLabel("Preview target: Full sample")
+        self.roi_selection_label.setWordWrap(True)
+        roi_layout.addWidget(self.roi_selection_label)
         self.btn_undo = QPushButton("Undo")
         self.btn_copy = QPushButton("Copy")
         self.btn_delete = QPushButton("Delete")
-        for btn in (self.btn_undo, self.btn_copy, self.btn_delete):
-            roi_btns.addWidget(btn)
-        roi_layout.addLayout(roi_btns)
+        self.btn_clear_roi_selection = QPushButton("Clear Selection")
+        self.btn_clear_roi_selection.setToolTip(
+            "Clear the ROI highlight and preview target only; ROIs are not deleted.")
+        self.btn_clear_roi_selection.clicked.connect(self.clear_roi_selection)
+        roi_layout.addWidget(self._flow_container(
+            [self.btn_undo, self.btn_copy, self.btn_delete,
+             self.btn_clear_roi_selection]))
         self.btn_undo.clicked.connect(self.undo_roi)
         self.btn_copy.clicked.connect(self.duplicate_roi)
         self.btn_delete.clicked.connect(self.delete_roi)
-        annot_undo_row = QHBoxLayout()
-        self.btn_annotation_undo = QPushButton("Undo Stroke")
-        self.btn_annotation_redo = QPushButton("Redo Stroke")
-        self.btn_annotation_undo.clicked.connect(self.undo_annotation_stroke)
-        self.btn_annotation_redo.clicked.connect(self.redo_annotation_stroke)
-        annot_undo_row.addWidget(self.btn_annotation_undo)
-        annot_undo_row.addWidget(self.btn_annotation_redo)
-        roi_layout.addLayout(annot_undo_row)
-        self.btn_roi_to_dragonfly = QPushButton("Create ROI in Dragonfly...")
+        self.btn_roi_to_dragonfly = QPushButton("Create Dragonfly ROI")
         self.btn_roi_to_dragonfly.setToolTip("Put Current ROI It’s... XY Dum and Z semi-open map back source Channel")
         self.btn_roi_to_dragonfly.clicked.connect(self.send_roi_to_dragonfly)
         roi_layout.addWidget(self.btn_roi_to_dragonfly)
@@ -351,17 +720,17 @@ class WorkbenchWindow(QMainWindow):
 
         view_box = QGroupBox("Show windows")
         vform = QFormLayout(view_box)
+        vform.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.window_min = QDoubleSpinBox(); self.window_min.setRange(-1e6, 1e9); self.window_min.setDecimals(1)
         self.window_max = QDoubleSpinBox(); self.window_max.setRange(-1e6, 1e9); self.window_max.setDecimals(1)
-        self.show_rock = QCheckBox("Rock-to-rock.")
-        self.show_hydraulic = QCheckBox("Hydraulic structure supersizing")
+        self.show_rock = QCheckBox("Rock phases overlay")
+        self.show_hydraulic = QCheckBox("Hydraulic overlay")
         self.show_hydraulic.setToolTip(
-            "Default closes; the applied hydro-area colour and yellow selection preview is displayed only after the ticking."
+            "Default off at startup and when opening a project or example."
             "Hide both when closing; RF training area does not participate in the 2D fill display.")
-        self.axis_up = QCheckBox("Axle Up (Y ⁇ / Z ⁇ )")
-        self.axis_up.setChecked(True)
-        self.axis_up.setToolTip("Tick the vertical coordinates of the two-dimensional view upwards to match the 3-D Z upwards; the uncheck shows down by array line")
-        self.show_rock.setChecked(True)
+        self.show_rock.setToolTip(
+            "Rock-phase fill overlay. Off at startup and when opening a project or example.")
+        self.show_rock.setChecked(False)
         self.show_hydraulic.setChecked(False)
         self.window_min.setValue(0); self.window_max.setValue(65535)
         vform.addRow("Low Greyscale", self.window_min)
@@ -376,15 +745,23 @@ class WorkbenchWindow(QMainWindow):
         self.btn_lut_sync = QPushButton("Sync from Dragonfly")
         self.btn_lut_sync.setToolTip(
             "Use the color map currently shown for the source channel in Dragonfly.")
-        lut_row = QHBoxLayout()
-        lut_row.addWidget(self.lut_combo, 1)
-        lut_row.addWidget(self.btn_lut_sync)
-        lut_container = QWidget()
-        lut_container.setLayout(lut_row)
+        self.lut_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        lut_container = self._flow_container([self.lut_combo, self.btn_lut_sync], spacing=4)
         vform.addRow("Slice LUT", lut_container)
         vform.addRow(self.show_rock)
         vform.addRow(self.show_hydraulic)
-        vform.addRow(self.axis_up)
+        self.btn_cw = QPushButton("CW")
+        self.btn_cw.setToolTip("Rotate 90° clockwise")
+        self.btn_cw.setCheckable(False)
+        self.btn_cw.setAutoDefault(False)
+        self.btn_ccw = QPushButton("CCW")
+        self.btn_ccw.setToolTip("Rotate 90° counterclockwise")
+        self.btn_ccw.setCheckable(False)
+        self.btn_ccw.setAutoDefault(False)
+        self.btn_cw.clicked.connect(lambda: self.rotate_active_view(1))
+        self.btn_ccw.clicked.connect(lambda: self.rotate_active_view(-1))
+        rotate_container = self._flow_container([self.btn_cw, self.btn_ccw], spacing=4)
+        vform.addRow("Rotate active view", rotate_container)
         self.probe_label = QLabel("Select Probe and click a slice to read a voxel.")
         self.probe_label.setWordWrap(True)
         vform.addRow(self.probe_label)
@@ -392,7 +769,6 @@ class WorkbenchWindow(QMainWindow):
         self.window_max.valueChanged.connect(self.refresh_views)
         self.show_rock.stateChanged.connect(self.refresh_views)
         self.show_hydraulic.stateChanged.connect(self.refresh_views)
-        self.axis_up.stateChanged.connect(self._on_axis_up_changed)
         self.lut_combo.currentIndexChanged.connect(self.on_lut_changed)
         self.btn_lut_sync.clicked.connect(self.sync_lut_from_dragonfly)
         layout.addWidget(view_box)
@@ -409,10 +785,10 @@ class WorkbenchWindow(QMainWindow):
             view = SliceView(axis)
             view.roiDrawn.connect(self.on_roi_drawn)
             view.roiPreview.connect(self.on_roi_preview)
-            view.annotationPainted.connect(
-                lambda payload, ax=axis: self.on_annotation_painted(ax, payload))
-            view.annotationFinished.connect(
-                lambda payload, ax=axis: self.finish_annotation_stroke(ax, payload))
+            view.brushPainted.connect(
+                lambda payload, ax=axis: self.on_brush_painted(ax, payload))
+            view.brushFinished.connect(
+                lambda payload, ax=axis: self.finish_brush_stroke(ax, payload))
             view.sliceClicked.connect(
                 lambda payload, ax=axis: self.on_slice_clicked(ax, payload))
             view.probeRequested.connect(
@@ -431,12 +807,11 @@ class WorkbenchWindow(QMainWindow):
             tabs.addTab(page, "%s View" % label)
         preview_page = QWidget()
         pv = QVBoxLayout(preview_page)
-        controls = QHBoxLayout()
         self.preview_mode_combo = QComboBox()
         self.preview_mode_combo.addItems(list(MODES))
         self.preview_mode_combo.setToolTip("Greyscale / triangulation slices can also be viewed without partitioning")
         self.preview_stride_spin = QSpinBox()
-        self.preview_stride_spin.setRange(1, 16)
+        self.preview_stride_spin.setRange(1, 64)
         self.preview_stride_spin.setValue(2)
         self.preview_opacity_slider = QSlider(Qt.Horizontal)
         self.preview_opacity_slider.setRange(5, 100)
@@ -444,16 +819,11 @@ class WorkbenchWindow(QMainWindow):
         self.preview_opacity_slider.setFixedWidth(90)
         self.btn_preview_refresh = QPushButton("Refresh 3D")
         self.btn_preview_reset = QPushButton("Reset Camera")
-        controls.addWidget(QLabel("Show"))
-        controls.addWidget(self.preview_mode_combo)
-        controls.addWidget(QLabel("Sampling Step"))
-        controls.addWidget(self.preview_stride_spin)
-        controls.addWidget(QLabel("Opacity"))
-        controls.addWidget(self.preview_opacity_slider)
-        controls.addWidget(self.btn_preview_refresh)
-        controls.addWidget(self.btn_preview_reset)
-        controls.addStretch(1)
-        clip_row = QHBoxLayout()
+        self.preview_controls_container = self._flow_container([
+            QLabel("Show"), self.preview_mode_combo,
+            QLabel("Sampling Step"), self.preview_stride_spin,
+            QLabel("Opacity"), self.preview_opacity_slider,
+            self.btn_preview_refresh, self.btn_preview_reset], spacing=6)
         self.preview_clip_axis = QComboBox()
         self.preview_clip_axis.addItems(["Z (Standpoint)", "Y (line)", "X(column)"])
         self.preview_clip_lo = QDoubleSpinBox()
@@ -468,23 +838,19 @@ class WorkbenchWindow(QMainWindow):
         self.btn_preview_clip_reset = QPushButton("Clear Crop")
         self.btn_preview_clip.setToolTip("Decline only by current axis; switch the axis direction automatically removes the other axes")
         self.preview_clip_hint = QLabel(
-            "Deciding range 0–1:0 = beginning end, 1 = end; default 0–1 indicates inflexibility, 0.5 is in the middle.")
+            "Crop range 0–1: 0 = start, 1 = end; default 0–1 is the full extent, 0.5 is the middle.")
         self.preview_clip_hint.setWordWrap(True)
-        clip_row.addWidget(QLabel("Crop Axis"))
-        clip_row.addWidget(self.preview_clip_axis)
-        clip_row.addWidget(QLabel("Start (0-1)"))
-        clip_row.addWidget(self.preview_clip_lo)
-        clip_row.addWidget(QLabel("Stop (0-1)"))
-        clip_row.addWidget(self.preview_clip_hi)
-        clip_row.addWidget(self.btn_preview_clip)
-        clip_row.addWidget(self.btn_preview_clip_reset)
-        clip_row.addStretch(1)
+        self.preview_clip_container = self._flow_container([
+            QLabel("Crop Axis"), self.preview_clip_axis,
+            QLabel("Start (0-1)"), self.preview_clip_lo,
+            QLabel("Stop (0-1)"), self.preview_clip_hi,
+            self.btn_preview_clip, self.btn_preview_clip_reset], spacing=6)
         self.preview_status = QLabel("Open a project to view intensities or orthogonal slices. After segmentation, you can display structure phases and hydraulic domains.")
         self.preview_status.setWordWrap(True)
         self.viewer3d = Vtk3DView()
         self.viewer3d.renderError.connect(self._on_render_error)
-        pv.addLayout(controls)
-        pv.addLayout(clip_row)
+        pv.addWidget(self.preview_controls_container)
+        pv.addWidget(self.preview_clip_container)
         pv.addWidget(self.preview_clip_hint)
         pv.addWidget(self.viewer3d, 1)
         pv.addWidget(self.preview_status)
@@ -502,15 +868,59 @@ class WorkbenchWindow(QMainWindow):
         self.preview_tab_index = tabs.addTab(preview_page, "3D Preview")
         tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs = tabs
+        self._update_rotation_buttons()
         return tabs
 
     def _on_tab_changed(self, index: int) -> None:
         axis_by_index = {0: "z", 1: "y", 2: "x"}
+        self._update_rotation_buttons()
         if index in axis_by_index:
             self.refresh_view(axis_by_index[index])
             return
         if index == getattr(self, "preview_tab_index", -1):
-            self.refresh_3d()
+            self.refresh_3d(force=False)
+
+    def _active_view_axis(self) -> Optional[str]:
+        if not hasattr(self, "tabs"):
+            return None
+        index = self.tabs.currentIndex()
+        target = getattr(self, "preview_tab_index", -1)
+        if index == target:
+            return None
+        return {0: "z", 1: "y", 2: "x"}.get(index)
+
+    def _update_rotation_buttons(self) -> None:
+        enabled = (self.volume is not None and self._active_view_axis() is not None)
+        for name in ("btn_cw", "btn_ccw"):
+            if hasattr(self, name):
+                getattr(self, name).setEnabled(bool(enabled))
+
+    def rotate_active_view(self, direction: int) -> None:
+        """Rotate the active 2-D slice view by ±90° (display-only)."""
+        axis = self._active_view_axis()
+        if axis is None or self.volume is None:
+            return
+        step = 1 if int(direction) >= 0 else -1
+        turns = (int(self._view_rotations.get(axis, 0)) + step) % 4
+        self._view_rotations[axis] = turns
+        view = self.views.get(axis)
+        if view is not None:
+            view.set_rotation(turns)
+        self._update_rotation_buttons()
+        self.statusBar().showMessage(
+            "%s view rotated %d° (display only; voxel coordinates unchanged)"
+            % (axis.upper(), turns * 90), 4000)
+
+    def _reset_project_display_state(self) -> None:
+        """Reset session display-only state; keep other user preferences."""
+        if hasattr(self, "show_rock"):
+            self.show_rock.setChecked(False)
+        if hasattr(self, "show_hydraulic"):
+            self.show_hydraulic.setChecked(False)
+        self._view_rotations = {"z": 0, "y": 0, "x": 0}
+        for view in getattr(self, "views", {}).values():
+            view.set_rotation(0)
+        self._update_rotation_buttons()
 
     def _verify_bridge_object_access(self, status):
         """Use a real list_channels request as the object-read proof.
@@ -583,48 +993,131 @@ class WorkbenchWindow(QMainWindow):
             "Native operations require a verified UI context and object access."
             % (status.get("state"), status.get("detail"), command))
 
+    def _view3d_target_signature(self):
+        """Identity of the current 3D target: selected ROI bbox or full sample."""
+        if self.volume is None:
+            return None
+        target = self.current_roi() if self.project is not None else None
+        if target is not None:
+            try:
+                bbox = tuple(int(v) for v in target.bbox_zyx(self.volume.shape))
+            except Exception:  # noqa: BLE001
+                bbox = (0, self.volume.shape[0], 0, self.volume.shape[1],
+                        0, self.volume.shape[2])
+            return (str(target.roi_id), bbox)
+        return (None, (0, self.volume.shape[0], 0, self.volume.shape[1],
+                       0, self.volume.shape[2]))
+
+    def _view3d_target_label(self) -> str:
+        target = self.current_roi() if self.project is not None else None
+        if target is None:
+            return "Full sample"
+        return "%s (roi_id=%s)" % (target.name, target.roi_id)
+
     def _init_view3d_model(self) -> None:
+        """Build the 3D model for the selected ROI or the full sample."""
         if self.volume is None:
             self.view3d_model = None
-            return
-        if self.project is not None and len(self.project.rois):
-            self.view3d_bbox = self.project.rois.bbox_volume()
-            self.view3d_auto_crop = False
-        else:
-            # No ROI yet: show a resource-derived centre window instead of
-            # refusing or scanning the whole volume. This is a preview budget,
-            # never an import or analysis limit.
-            nz, ny, nx = self.volume.shape
-            cap = max(32, int(round(_preview_budget_voxels() ** (1.0 / 3.0))))
-            size = (min(cap, nz), min(cap, ny), min(cap, nx))
-            starts = ((nz - size[0]) // 2, (ny - size[1]) // 2, (nx - size[2]) // 2)
-            self.view3d_bbox = (starts[0], starts[0] + size[0],
-                                starts[1], starts[1] + size[1],
-                                starts[2], starts[2] + size[2])
+            self.view3d_bbox = None
+            self.view3d_target_id = None
             self.view3d_auto_crop = True
-        z0, z1, y0, y1, x0, x1 = self.view3d_bbox
-        shape = (z1 - z0, y1 - y0, x1 - x0)
-        self.view3d_model = ThreeDViewModel(shape, self.volume.manifest.spacing_m_xyz)
-        if self.project is not None and self.project.view3d and not getattr(
-                self, "_view3d_reloading", False):
-            try:
-                self.view3d_model.apply_state(self.project.view3d)
-            except Exception as exc:  # noqa: BLE001
-                self.statusBar().showMessage("3D view restored: %s" % exc, 8000)
-
-    def _reload_view3d_bounds(self) -> None:
-        """Rebuild the 3-D bbox after ROI changes and refit the camera."""
-        if self.volume is None:
+            self._view3d_target_key = None
             return
-        self._view3d_reloading = True
-        try:
-            self._init_view3d_model()
-        finally:
-            self._view3d_reloading = False
+        manifest = self.volume.manifest
+        spacing = [float(v) for v in manifest.spacing_m_xyz]
+        base_origin = [float(v) for v in manifest.origin_m_xyz]
+        target = self.current_roi() if self.project is not None else None
+        if target is not None:
+            bbox = tuple(int(v) for v in target.bbox_zyx(self.volume.shape))
+            self.view3d_auto_crop = False
+            self.view3d_target_id = str(target.roi_id)
+            origin = (base_origin[0] + bbox[4] * spacing[0],
+                      base_origin[1] + bbox[2] * spacing[1],
+                      base_origin[2] + bbox[0] * spacing[2])
+        else:
+            nz, ny, nx = self.volume.shape
+            bbox = (0, nz, 0, ny, 0, nx)
+            self.view3d_auto_crop = True
+            self.view3d_target_id = None
+            origin = tuple(base_origin)
+        self.view3d_bbox = bbox
+        z0, z1, y0, y1, x0, x1 = bbox
+        shape = (z1 - z0, y1 - y0, x1 - x0)
+        model = ThreeDViewModel(shape, spacing, origin)
+        if hasattr(self, "preview_mode_combo"):
+            mode = self.preview_mode_combo.currentText()
+            if mode in MODES:
+                model.set_mode(mode)
+        if hasattr(self, "preview_stride_spin"):
+            model.set_stride(max(1, int(self.preview_stride_spin.value())))
+        self.view3d_model = model
+        self._view3d_target_key = self._view3d_target_signature()
         self._view3d_camera_ready = False
         self._view3d_pending_camera = False
-        if self.project is not None:
-            self.refresh_3d(force=True)
+        self._view3d_render_cache = None
+
+    def _reset_preview_clip_ui(self, *, reset_stride: bool = True) -> None:
+        if hasattr(self, "view3d_model") and self.view3d_model is not None:
+            self.view3d_model.reset_clip()
+        if hasattr(self, "preview_clip_lo"):
+            self.preview_clip_lo.blockSignals(True)
+            self.preview_clip_hi.blockSignals(True)
+            self.preview_clip_lo.setValue(0.0)
+            self.preview_clip_hi.setValue(1.0)
+            self.preview_clip_lo.blockSignals(False)
+            self.preview_clip_hi.blockSignals(False)
+        if hasattr(self, "preview_clip_axis"):
+            self.preview_clip_axis.blockSignals(True)
+            self.preview_clip_axis.setCurrentIndex(0)
+            self.preview_clip_axis.blockSignals(False)
+        if reset_stride and hasattr(self, "preview_stride_spin"):
+            self.preview_stride_spin.blockSignals(True)
+            self.preview_stride_spin.setValue(1)
+            self.preview_stride_spin.blockSignals(False)
+
+    def _set_3d_waiting_status(self) -> None:
+        if self.view3d_model is None or self.volume is None:
+            return
+        z0, z1, y0, y1, x0, x1 = self.view3d_bbox
+        self.preview_status.setText(
+            "3D preview target: %s | shape ZYX=%s | bbox Z=[%d,%d) Y=[%d,%d) X=[%d,%d). "
+            "Open the 3D Preview tab to build the scene."
+            % (self._view3d_target_label(), list(self.view3d_model.shape),
+               z0, z1, y0, y1, x0, x1))
+
+    def _sync_view3d_target(self, force: bool = False) -> None:
+        """Keep the 3D model pointed at the selected ROI (or full sample)."""
+        if self.project is None or self.volume is None:
+            return
+        target_key = self._view3d_target_signature()
+        changed = (getattr(self, "_view3d_target_key", None) != target_key or
+                   getattr(self, "view3d_model", None) is None)
+        if changed:
+            self.viewer3d.clear_scene()
+            self._init_view3d_model()
+            self._reset_preview_clip_ui(reset_stride=not self._loading_project)
+            if self._loading_project:
+                return
+            if getattr(self, "tabs", None) is not None and \
+                    self.tabs.currentIndex() == getattr(self, "preview_tab_index", -1):
+                self.refresh_3d(force=True)
+            else:
+                self._set_3d_waiting_status()
+            return
+        if force:
+            if self._loading_project:
+                return
+            if getattr(self, "tabs", None) is not None and \
+                    self.tabs.currentIndex() == getattr(self, "preview_tab_index", -1):
+                self.refresh_3d(force=True)
+            else:
+                self._set_3d_waiting_status()
+
+    def _reload_view3d_bounds(self) -> None:
+        """Refresh the 3D target after ROI edits without resetting same-target camera."""
+        if self.volume is None:
+            return
+        self._sync_view3d_target(force=True)
 
     def _on_render_error(self, message: str) -> None:
         self.preview_status.setText("3D rendering failed: %s" % message)
@@ -657,137 +1150,299 @@ class WorkbenchWindow(QMainWindow):
             out.append((roi, full))
         return out
 
+    def _sample_volume_at_indices(self, abs_z: np.ndarray, abs_y: np.ndarray,
+                                  abs_x: np.ndarray) -> np.ndarray:
+        """Read only selected voxels of the current target (never a full block)."""
+        zs = np.asarray(abs_z, dtype=np.int64)
+        ys = np.asarray(abs_y, dtype=np.int64)
+        xs = np.asarray(abs_x, dtype=np.int64)
+        if not len(zs) or not len(ys) or not len(xs):
+            raise ValueError("Empty 3D preview sampling grid")
+        contiguous = (
+            (len(zs) == 1 or np.all(np.diff(zs) == 1)) and
+            (len(ys) == 1 or np.all(np.diff(ys) == 1)) and
+            (len(xs) == 1 or np.all(np.diff(xs) == 1)))
+        if contiguous:
+            return self.volume.read(int(zs[0]), int(zs[-1]) + 1,
+                                    int(ys[0]), int(ys[-1]) + 1,
+                                    int(xs[0]), int(xs[-1]) + 1)
+        out = np.empty((len(zs), len(ys), len(xs)), dtype=self.volume.dtype)
+        data = getattr(self.volume, "_data", None)
+        if data is not None:
+            for i, z in enumerate(zs):
+                plane = data[int(z)]
+                out[i] = np.asarray(plane)[np.ix_(ys, xs)]
+            return out
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        for i, z in enumerate(zs):
+            block = self.volume.read(int(z), int(z) + 1, y0, y1, x0, x1)[0]
+            out[i] = block[np.ix_(ys - y0, xs - x0)]
+        return out
+
+    @staticmethod
+    def _sample_codes_at_indices(codes, abs_z: np.ndarray, abs_y: np.ndarray,
+                                 abs_x: np.ndarray) -> np.ndarray:
+        out = np.empty((len(abs_z), len(abs_y), len(abs_x)), dtype=np.uint8)
+        for i, z in enumerate(abs_z):
+            plane = np.asarray(codes[int(z)])
+            out[i] = plane[np.ix_(abs_y, abs_x)]
+        return out
+
+    def _sample_roi_mask_at_indices(self, target: ROI, abs_z: np.ndarray,
+                                    abs_y: np.ndarray,
+                                    abs_x: np.ndarray) -> np.ndarray:
+        out = np.zeros((len(abs_z), len(abs_y), len(abs_x)), dtype=bool)
+        if target is None:
+            return out
+        shape = self.volume.shape
+        for i, z in enumerate(abs_z):
+            plane = target.mask_view("z", int(z), shape)
+            out[i] = plane[np.ix_(abs_y, abs_x)]
+        return out
+
+    @staticmethod
+    def _preview_grid_geometry(model: ThreeDViewModel,
+                               clipped_shape: Sequence[int],
+                               sampled_counts: Sequence[int]):
+        """Explicit grid origin/spacing preserving the complete clipped extent."""
+        cx, cy, cz = int(clipped_shape[2]), int(clipped_shape[1]), int(clipped_shape[0])
+        nx, ny, nz = (int(sampled_counts[2]), int(sampled_counts[1]),
+                      int(sampled_counts[0]))
+        sx, sy, sz = [float(v) for v in model.spacing]
+
+        def axis_spacing(original: float, full_n: int, shown_n: int) -> float:
+            if full_n > 1 and shown_n > 1:
+                return original * float(full_n - 1) / float(shown_n - 1)
+            return original
+
+        return model.origin_m(), (axis_spacing(sx, cx, nx),
+                                  axis_spacing(sy, cy, ny),
+                                  axis_spacing(sz, cz, nz))
+
     def refresh_3d(self, force: bool = False) -> None:
         viewer = self.viewer3d
         if self.project is None or self.volume is None:
             viewer.clear_scene()
             self.preview_status.setText("No project loaded. Create or open one from the File menu.")
             return
+        if self._loading_project:
+            return
+        if (getattr(self, "view3d_model", None) is None or
+                self._view3d_target_key != self._view3d_target_signature()):
+            viewer.clear_scene()
+            self._init_view3d_model()
+            self._reset_preview_clip_ui(reset_stride=True)
+        model = self.view3d_model
+        if model is None:
+            viewer.clear_scene()
+            self.preview_status.setText("3D preview has no target.")
+            return
+        z0, z1, y0, y1, x0, x1 = self.view3d_bbox
+        target = self.current_roi()
+        target_label = self._view3d_target_label()
+        mode = self.preview_mode_combo.currentText()
+        if mode not in MODES:
+            mode = MODES[0]
+        model.set_mode(mode)
+        clipped_shape = model.sliced_shape()
+        budget = min(_preview_budget_voxels(), 12_000_000)
+        auto_stride = compute_preview_stride(clipped_shape, budget)
+        manual_stride = max(1, int(self.preview_stride_spin.value()))
+        effective_stride = max(manual_stride, auto_stride)
+        model.set_stride(effective_stride)
+        shown_shape = model.displayed_shape()
+        extent = model.physical_extent_m()
+        head = (
+            "3D Preview target: %s | mode=%s | shown shape=%s | actual sampling step=%d "
+            "(manual=%d, auto=%d for budget %.1fM voxels) | physical extent "
+            "x=%.3f–%.3f mm, y=%.3f–%.3f mm, z=%.3f–%.3f mm"
+            % (target_label, mode, list(shown_shape), effective_stride,
+               manual_stride, auto_stride, budget / 1e6,
+               extent["x"][0] * 1e3, extent["x"][1] * 1e3,
+               extent["y"][0] * 1e3, extent["y"][1] * 1e3,
+               extent["z"][0] * 1e3, extent["z"][1] * 1e3))
+        if target is not None:
+            head += (" | selected ROI bbox Z=[%d,%d) Y=[%d,%d) X=[%d,%d); "
+                     "display masked to ROI" % (z0, z1, y0, y1, x0, x1))
+        else:
+            head += " | full sample (no ROI mask)"
         if not viewer.available:
             self.preview_status.setText(
-                "3D rendering not available: %s (other functions are not affected)" % getattr(viewer, "last_error", "Unknown error"))
+                "%s — 3D rendering not available: %s (other functions are not affected)"
+                % (head, getattr(viewer, "last_error", "Unknown error")))
             return
-        if getattr(self, "view3d_model", None) is None:
-            self._init_view3d_model()
-        model = self.view3d_model
-        z0, z1, y0, y1, x0, x1 = self.view3d_bbox
-        voxels = (z1 - z0) * (y1 - y0) * (x1 - x0)
-        preview_limit = _preview_budget_voxels()
-        if voxels > preview_limit:
-            self.preview_status.setText(
-                "ROI Encirclement Box %.1fM bodyware, exceeding the 3-D preview budget of the current machine %.1fM"
-                "(calculated from available memory, not import caps); please increase step, cut or shrink ROI."
-                "Quantitative analysis, segment export and complete Channel export are not subject to this preview budget."
-                % (voxels / 1e6, preview_limit / 1e6))
-            return
-        model.set_stride(self.preview_stride_spin.value())
-        mode = self.preview_mode_combo.currentText()
-        model.set_mode(mode)
-        if mode in ("Structure partitions", "Hydraulic Domains") and not len(self.project.rois):
-            # Do not leave the previous ROI/phase surfaces on screen after the
-            # last ROI is deleted.  There is no region to paint, so clear and
-            # explain instead of reusing a stale scene.
-            viewer.clear_scene()
-            self.preview_status.setText(
-                "Not yet. ROI _Other Organiser XY View Draw Cube ROI , re-apply the rock-phase partition."
-                "The old 3D scene has been cleared to avoid showing expired ROI.")
-            return
+
         cz0, cz1 = model.index_range("z")
         cy0, cy1 = model.index_range("y")
         cx0, cx1 = model.index_range("x")
-        fallback_note = ""
-        try:
-            if mode in ("Greyscale", "Triangular slices"):
-                block = self.volume.read(z0 + cz0, z0 + cz1, y0 + cy0, y0 + cy1,
-                                         x0 + cx0, x0 + cx1)
-                model.has_gray = True
-                viewer.show_gray(block, model,
-                                 opacity=self.preview_opacity_slider.value() / 100.0)
-                kind = mode
-            elif not self.project.model.phases:
-                # A new ROI often exists before the first phase segmentation.
-                # Show a gray volume in the current ROI bbox instead of leaving
-                # the 3-D page blank; structure/flow is only available after
-                # "Recommend Thresholds"+ "Application to rock phase".
-                block = self.volume.read(z0 + cz0, z0 + cz1, y0 + cy0, y0 + cy1,
-                                         x0 + cx0, x0 + cx1)
-                model.has_gray = True
-                model.has_labels = False
-                viewer.show_gray(block, model,
-                                 opacity=self.preview_opacity_slider.value() / 100.0)
-                kind = "Greyscale (no partition retreat)"
-                fallback_note = ("⁇  has not yet produced a rock phase partition, which has been receded to show a greyscale;"
-                                 "The application of the rock phase allows the conversion of structural partitions.")
-            else:
-                region = compute_structure_region(self.volume, self.project.rois,
-                                                  self.project.model)
-                if mode == "Hydraulic Domains":
-                    labels = np.asarray(
-                        self.project.hydraulic_map().labels_for_bbox(
-                            region["bbox_zyx_half_open"]), dtype=np.uint8).copy()
-                    labels[~np.asarray(region["roi_mask"], dtype=bool)] = 0
-                    colors = {k: QColor(v) for k, v in HYDRAULIC_COLORS.items()}
-                    kind = "Hydraulic structure (0 = unencumbered)"
-                else:
-                    labels = region["rock_labels"]
-                    colors = {p.phase_id: _phase_color(p) for p in self.project.model.phases}
-                    kind = "Structure partitions"
-                labels = labels[cz0:cz1, cy0:cy1, cx0:cx1]
-                model.has_labels = True
-                viewer.show_labels(labels, model, colors)
-            for roi, mask in self._roi_masks_for_view(model.sliced_shape(),
-                                                      (z0 + cz0, z0 + cz1, y0 + cy0,
-                                                       y0 + cy1, x0 + cx0, x0 + cx1)):
-                viewer.show_roi_surface(mask, model,
-                                        QColor(roi.color) if roi.color else QColor("#f1c40f"))
-            # camera scale: first build fits the real extent (metres), later builds
-            # keep the user camera; a saved camera from project.json wins once.
-            if getattr(self, "_view3d_pending_camera", False):
-                viewer.apply_camera(model.camera_state())
-                self._view3d_pending_camera = False
-                self._view3d_camera_ready = True
-            elif not getattr(self, "_view3d_camera_ready", False):
-                cam = viewer.current_camera()
-                if cam and cam.get("position"):
-                    model.set_camera_state(cam)
-                    self._view3d_camera_ready = True
-                else:
-                    viewer.apply_camera(model.camera_state())
-            else:
-                viewer.apply_camera(model.camera_state())
-        except Exception as exc:  # noqa: BLE001
-            # A failed rebuild must not leave an old ROI/phase scene visible.
+        if cz1 <= cz0 or cy1 <= cy0 or cx1 <= cx0:
             viewer.clear_scene()
-            self.preview_status.setText("3D refresh failed: %s: %s"
-                                        % (type(exc).__name__, exc))
+            self.preview_status.setText(
+                "%s — empty cropped range; scene cleared." % head)
             return
-        extent = model.physical_extent_m()
-        crop_note = ""
-        if getattr(self, "view3d_auto_crop", False):
-            crop_note = ("⁇  Undefined ROI: Show the volume centre window z=[%d, %d] y=[%d, %d] x=[%d, %d];"
-                         "Draws ROI and automatically switches to ROI surrounding box."
-                         % (z0, z1, y0, y1, x0, x1))
-        self.preview_status.setText(
-            "%s Show Zenium shape = %s (Screeching x step long) %d ), physical range x = %.3f – %.3f mm ，"
-            "y=%.3f–%.3f mm，z=%.3f–%.3f mm；ROI Z=[%d,%d)。%s%s"
-            "The view shows that the specific drop samples are not affected by quantitative analysis and export."
-            % (kind, list(model.displayed_shape()), model.stride,
-               extent["x"][0] * 1e3, extent["x"][1] * 1e3,
-               extent["y"][0] * 1e3, extent["y"][1] * 1e3,
-               extent["z"][0] * 1e3, extent["z"][1] * 1e3, z0, z1,
-               crop_note, fallback_note))
+        local_z = cz0 + sample_indices(cz1 - cz0, effective_stride)
+        local_y = cy0 + sample_indices(cy1 - cy0, effective_stride)
+        local_x = cx0 + sample_indices(cx1 - cx0, effective_stride)
+        abs_z = z0 + local_z
+        abs_y = y0 + local_y
+        abs_x = x0 + local_x
+        sampled_counts = (len(local_z), len(local_y), len(local_x))
+        grid_origin, grid_spacing = self._preview_grid_geometry(
+            model, clipped_shape, sampled_counts)
+        mask = None
+        fallback_note = ""
+        kind = mode
+        try:
+            gray = self._sample_volume_at_indices(abs_z, abs_y, abs_x)
+            if target is not None:
+                mask = self._sample_roi_mask_at_indices(target, abs_z, abs_y, abs_x)
+                if not mask.any():
+                    viewer.clear_scene()
+                    self.preview_status.setText(
+                        "%s — selected ROI has no voxels inside the current 3D crop; "
+                        "scene cleared (full sample is not substituted)." % head)
+                    return
+            opacity = self.preview_opacity_slider.value() / 100.0
+            reset_cam = not bool(getattr(self, "_view3d_camera_ready", False))
+            preserve_cam = None
+            if not reset_cam:
+                try:
+                    cam = viewer.current_camera()
+                    if cam and cam.get("position"):
+                        preserve_cam = cam
+                except Exception:  # noqa: BLE001
+                    preserve_cam = None
+
+            def render_gray(note: str = "", kind_label: str = "") -> bool:
+                nonlocal kind, fallback_note
+                kind = kind_label or mode
+                fallback_note = note
+                model.has_labels = False
+                model.has_gray = True
+                return viewer.show_gray(
+                    gray, model, opacity, mask_zyx=mask, sampled=True,
+                    grid_origin_m=grid_origin, grid_spacing_m=grid_spacing,
+                    reset_camera=reset_cam, show_outline=(mask is None))
+
+            rendered = False
+            if mode in ("Greyscale", "Triangular slices"):
+                rendered = render_gray()
+            elif mode == "Structure partitions":
+                if not self.project.model.phases:
+                    rendered = render_gray(
+                        "No rock phase partition yet; showing grey preview only. "
+                        "Apply thresholds to rock phases to enable structure surfaces.",
+                        "Greyscale (no partition yet)")
+                else:
+                    roi_for_labels = (mask if mask is not None
+                                      else np.ones(shown_shape, dtype=bool))
+                    labels = np.asarray(
+                        build_rock_labels(gray, roi_for_labels,
+                                          self.project.model), dtype=np.uint8)
+                    colors = {int(p.phase_id): _phase_color(p)
+                              for p in self.project.model.phases}
+                    present = {int(v) for v in np.unique(labels) if int(v) != 0}
+                    if not (present & set(colors)):
+                        rendered = render_gray(
+                            "No rock phase voxels inside the current preview target; "
+                            "showing grey preview only.",
+                            "Greyscale (no phase in target)")
+                    else:
+                        model.has_labels = True
+                        model.has_gray = True
+                        kind = "Structure partitions"
+                        rendered = viewer.show_labels(
+                            labels, model, colors, mask_zyx=mask, gray_zyx=gray,
+                            gray_opacity=max(0.05, min(0.14, opacity * 0.25)),
+                            sampled=True, grid_origin_m=grid_origin,
+                            grid_spacing_m=grid_spacing, reset_camera=reset_cam,
+                            show_extent_outline=(mask is None))
+            else:  # Hydraulic Domains
+                has_hydraulic = (
+                    self.project.hydraulic is not None or
+                    os.path.isfile(self.project.hydraulic_codes_file))
+                if not has_hydraulic:
+                    rendered = render_gray(
+                        "No hydraulic domain map yet; showing grey preview only.",
+                        "Greyscale (no hydraulic map)")
+                else:
+                    codes = self.project.hydraulic_map().ensure_codes()
+                    raw_codes = self._sample_codes_at_indices(
+                        codes, abs_z, abs_y, abs_x)
+                    labels = (raw_codes & 0x07).astype(np.uint8)
+                    if mask is not None:
+                        labels = np.where(mask, labels, 0).astype(np.uint8)
+                    assigned = np.isin(labels, np.arange(1, 6))
+                    if not assigned.any():
+                        rendered = render_gray(
+                            "No assigned hydraulic domains inside the current preview "
+                            "target; showing grey preview only.",
+                            "Greyscale (no hydraulic domains)")
+                    else:
+                        colors = {int(k): QColor(v) for k, v in
+                                  HYDRAULIC_COLORS.items() if int(k) != 0}
+                        model.has_labels = True
+                        model.has_gray = True
+                        kind = "Hydraulic Domains (0 = unassigned)"
+                        rendered = viewer.show_labels(
+                            labels, model, colors, mask_zyx=mask, gray_zyx=gray,
+                            gray_opacity=max(0.05, min(0.14, opacity * 0.25)),
+                            sampled=True, grid_origin_m=grid_origin,
+                            grid_spacing_m=grid_spacing, reset_camera=reset_cam,
+                            show_extent_outline=(mask is None))
+            if not rendered:
+                viewer.clear_scene()
+                self.preview_status.setText(
+                    "%s — renderer returned no geometry for this target; scene cleared." % head)
+                return
+            if target is not None and mask is not None:
+                viewer.show_roi_surface(
+                    mask, model, QColor(target.color or "#f1c40f"),
+                    sampled=True, grid_origin_m=grid_origin,
+                    grid_spacing_m=grid_spacing, reset_camera=False)
+            if preserve_cam is not None:
+                viewer.apply_camera(preserve_cam)
+            try:
+                cam_now = viewer.current_camera()
+                if cam_now and cam_now.get("position"):
+                    model.set_camera_state(cam_now)
+                    self._view3d_camera_ready = True
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as exc:  # noqa: BLE001
+            viewer.clear_scene()
+            self.preview_status.setText(
+                "3D refresh failed for %s: %s: %s"
+                % (target_label, type(exc).__name__, exc))
+            return
+        tail = "Preview sampling only; quantitative analysis and export are unaffected."
+        if fallback_note:
+            tail = fallback_note + " " + tail
+        self._view3d_render_cache = {
+            "target": target_label, "mode": mode, "shown_shape": list(shown_shape),
+            "sampling_step": effective_stride, "kind": kind}
+        self.preview_status.setText("%s | %s | %s" % (head, kind, tail))
 
     def reset_camera_3d(self) -> None:
         if getattr(self, "view3d_model", None) is None:
             return
-        self.viewer3d.reset_camera()
-        cam = self.viewer3d.current_camera()
-        if cam and cam.get("position"):
-            self.view3d_model.set_camera_state(cam)
-            self._view3d_camera_ready = True
-            self.preview_status.setText("Camera reset to frame the current scene.")
+        if self.viewer3d.available:
+            self.viewer3d.reset_camera()
+            cam = self.viewer3d.current_camera()
+            if cam and cam.get("position"):
+                self.view3d_model.set_camera_state(cam)
+                self._view3d_camera_ready = True
+                self.preview_status.setText("Camera reset to frame the current scene.")
+        else:
+            self.view3d_model.reset_camera()
+            self.preview_status.setText(
+                "Camera reset stored for the next available 3D view.")
 
     def apply_clip_3d(self) -> None:
+        if getattr(self, "view3d_model", None) is None:
+            if self.volume is not None and self.project is not None:
+                self._init_view3d_model()
         if getattr(self, "view3d_model", None) is None:
             return
         axis = {"Z (Standpoint)": "z", "Y (line)": "y", "X(column)": "x"}[
@@ -802,7 +1457,7 @@ class WorkbenchWindow(QMainWindow):
                 if other != axis:
                     self.view3d_model.set_clip(other, 0.0, 1.0)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Discretion invalid", str(exc))
+            QMessageBox.warning(self, "Crop range invalid", str(exc))
             return
         self.refresh_3d(force=True)
 
@@ -810,8 +1465,12 @@ class WorkbenchWindow(QMainWindow):
         if getattr(self, "view3d_model", None) is None:
             return
         self.view3d_model.reset_clip()
+        self.preview_clip_lo.blockSignals(True)
+        self.preview_clip_hi.blockSignals(True)
         self.preview_clip_lo.setValue(0.0)
         self.preview_clip_hi.setValue(1.0)
+        self.preview_clip_lo.blockSignals(False)
+        self.preview_clip_hi.blockSignals(False)
         self.refresh_3d(force=True)
 
     def _preview_if_active(self) -> None:
@@ -825,29 +1484,28 @@ class WorkbenchWindow(QMainWindow):
         phase_page = QWidget()
         phase_page_layout = QVBoxLayout(phase_page)
 
-        hist_box = QGroupBox("Grey Histogram & Threshold Recommended")
+        hist_box = QGroupBox("Histogram & thresholds")
+        hist_box.setToolTip("Grey histogram and attenuation-class threshold recommendation.")
         hist_layout = QVBoxLayout(hist_box)
         self.hist_view = HistogramView()
         self.hist_view.boundaryDragged.connect(self.on_boundary_dragged)
         hist_layout.addWidget(self.hist_view)
-        ctrl = QHBoxLayout()
         self.algorithm_combo = QComboBox()
         self.algorithm_combo.addItems(["multi_otsu", "gmm"])
         self.classes_spin = QSpinBox(); self.classes_spin.setRange(2, 12); self.classes_spin.setValue(3)
         self.btn_recommend = QPushButton("Recommend Thresholds")
         self.btn_apply = QPushButton("Apply to Rock Phases")
-        ctrl.addWidget(QLabel("Algorithm")); ctrl.addWidget(self.algorithm_combo)
-        ctrl.addWidget(QLabel("Number of Classes")); ctrl.addWidget(self.classes_spin)
-        ctrl.addWidget(self.btn_recommend); ctrl.addWidget(self.btn_apply)
-        hist_layout.addLayout(ctrl)
-        manual_row = QHBoxLayout()
-        manual_row.addWidget(QLabel("Manual Thresholds (integer, half-open intervals)"))
+        hist_layout.addWidget(self._flow_container([
+            QLabel("Algorithm"), self.algorithm_combo,
+            QLabel("Number of Classes"), self.classes_spin,
+            self.btn_recommend, self.btn_apply], spacing=4))
         self.manual_thresholds_edit = QLineEdit()
         self.manual_thresholds_edit.setPlaceholderText("For example, 12,000,24,000 means 3 categories; quantity must = number of categories-1")
-        manual_row.addWidget(self.manual_thresholds_edit, 1)
         self.btn_manual_apply = QPushButton("Apply Manual Thresholds")
-        manual_row.addWidget(self.btn_manual_apply)
-        hist_layout.addLayout(manual_row)
+        hist_layout.addWidget(self._flow_container([
+            QLabel("Manual Thresholds (integer, half-open intervals)"),
+            self.manual_thresholds_edit, self.btn_manual_apply], spacing=4))
+        self.manual_thresholds_edit.setMinimumWidth(120)
         self.log_check = QCheckBox("Histogram logarithmic")
         self.log_check.setChecked(True)
         hist_layout.addWidget(self.log_check)
@@ -864,7 +1522,8 @@ class WorkbenchWindow(QMainWindow):
             lambda checked: self.hist_view.set_log_scale(bool(checked)))
         phase_page_layout.addWidget(hist_box)
 
-        phase_box = QGroupBox("Rock sill (attenuation class/ mineral candidate)")
+        phase_box = QGroupBox("Rock phases")
+        phase_box.setToolTip("Rock phases / attenuation-class mineral candidates.")
         phase_layout = QVBoxLayout(phase_box)
         self.phase_table = QTableWidget(0, 8)
         self.phase_table.setHorizontalHeaderLabels(
@@ -873,15 +1532,13 @@ class WorkbenchWindow(QMainWindow):
         self.phase_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.phase_table.itemChanged.connect(self.on_phase_item_changed)
         phase_layout.addWidget(self.phase_table)
-        phase_btns = QHBoxLayout()
         self.btn_add_phase = QPushButton("Add")
         self.btn_del_phase = QPushButton("Delete")
         self.btn_merge_phase = QPushButton("Merge")
         self.btn_split_phase = QPushButton("Split")
-        for btn in (self.btn_add_phase, self.btn_del_phase, self.btn_merge_phase,
-                    self.btn_split_phase):
-            phase_btns.addWidget(btn)
-        phase_layout.addLayout(phase_btns)
+        phase_layout.addWidget(self._flow_container(
+            [self.btn_add_phase, self.btn_del_phase, self.btn_merge_phase,
+             self.btn_split_phase], spacing=4))
         self.btn_add_phase.clicked.connect(self.add_phase)
         self.btn_del_phase.clicked.connect(self.remove_phase)
         self.btn_merge_phase.clicked.connect(self.merge_phases)
@@ -889,10 +1546,13 @@ class WorkbenchWindow(QMainWindow):
         phase_page_layout.addWidget(phase_box, 1)
 
         self.right_tabs = QTabWidget()
-        self.right_tabs.addTab(phase_page, "Rock Phases and Thresholds")
+        self.right_tabs.addTab(phase_page, "Rock Phases")
         self.hydraulic_tab_index = self.right_tabs.addTab(
             self._build_hydraulic_page(), "Hydraulic Domains")
         self.right_tabs.addTab(self._build_native_page(), "Dragonfly Native")
+        self.right_tabs.setTabToolTip(0, "Rock phases and attenuation thresholds")
+        self.right_tabs.setTabToolTip(1, "Hydraulic domains and assignments")
+        self.right_tabs.setTabToolTip(2, "Dragonfly native backend and tools")
         self.right_tabs.currentChanged.connect(self._on_right_tab_changed)
         layout.addWidget(self.right_tabs, 1)
 
@@ -927,7 +1587,9 @@ class WorkbenchWindow(QMainWindow):
         self.hyd_provenance_combo = QComboBox()
         for key in (1, 2, 3):
             self.hyd_provenance_combo.addItem(PROVENANCE_NAMES[key], key)
-        form.addRow("Annotation Source", self.hyd_provenance_combo)
+        self.hyd_provenance_combo.setToolTip(
+            "Provenance recorded for this hydraulic assignment.")
+        form.addRow("Label provenance", self.hyd_provenance_combo)
         self.hyd_phase_combo = QComboBox()
         form.addRow("Target attenuation class", self.hyd_phase_combo)
         self.hyd_connectivity_combo = QComboBox()
@@ -943,56 +1605,53 @@ class WorkbenchWindow(QMainWindow):
         form.addRow("Sources of evidence", self.hyd_evidence_source)
         form.addRow("Applicable measures", self.hyd_spatial_scale)
         form.addRow("Remarks", self.hyd_notes)
-        self.hyd_confirm_void = QCheckBox("Confirm RESOLVED_VOID (must be manually confirmed)")
+        self.hyd_confirm_void = QCheckBox("Confirm RESOLVED_VOID (manual)")
+        self.hyd_confirm_void.setToolTip(
+            "RESOLVED_VOID must be manually confirmed; weak/automatic labels cannot silently assign it.")
         form.addRow("", self.hyd_confirm_void)
-        self.hyd_training_weight = QDoubleSpinBox()
-        self.hyd_training_weight.setRange(0.01, 1.0)
-        self.hyd_training_weight.setDecimals(2)
-        self.hyd_training_weight.setValue(1.0)
-        form.addRow("Add RF weight", self.hyd_training_weight)
 
         self.hyd_operation_label = QLabel(
             "Current edit object: Hydropower performance (not a training label, nor a ROI display switch)")
         self.hyd_operation_label.setWordWrap(True)
         form.addRow(self.hyd_operation_label)
-        buttons = QHBoxLayout()
-        self.btn_hyd_pick = QPushButton("Pick 3D Connected Component")
-        self.btn_hyd_class = QPushButton("Select Entire Attenuation Class")
+        self.btn_hyd_pick = QPushButton("Pick 3D Component")
+        self.btn_hyd_pick.setToolTip("Pick a 3D connected component using the selected neighbourhood rule.")
+        self.btn_hyd_class = QPushButton("Select Attenuation Class")
+        self.btn_hyd_class.setToolTip("Select the entire attenuation class in the ROI.")
         self.btn_hyd_clear = QPushButton("Clear Selection")
         self.btn_hyd_clear.setToolTip("Discard only the hydro-constituent that has not yet been applied; no saved tags are modified.")
-        buttons.addWidget(self.btn_hyd_pick)
-        buttons.addWidget(self.btn_hyd_class)
-        buttons.addWidget(self.btn_hyd_clear)
-        form.addRow(buttons)
-        actions = QHBoxLayout()
+        form.addRow(self._flow_container(
+            [self.btn_hyd_pick, self.btn_hyd_class, self.btn_hyd_clear], spacing=4))
         self.btn_hyd_apply = QPushButton("Apply Hydraulic Domain")
-        self.btn_hyd_add_rf = QPushButton("Add Training Sample")
-        self.btn_hyd_clear_mapping = QPushButton("Clear Hydraulic Assignment...")
+        self.btn_hyd_clear_mapping = QPushButton("Clear Hydraulic Assignment")
         self.btn_hyd_clear_mapping.setToolTip(
             "Really removes the saved hydrolabel: the current constituency, the specified domain within ROI or all the values given in ROI;"
-            "Only the hydraulic layer will be modified without changing the rock phase, greyscale or training labels.")
-        actions.addWidget(self.btn_hyd_apply)
-        actions.addWidget(self.btn_hyd_add_rf)
-        actions.addWidget(self.btn_hyd_clear_mapping)
-        form.addRow(actions)
-        history = QHBoxLayout()
+            "Only the hydraulic layer will be modified without changing the rock phase or greyscale.")
+        form.addRow(self._flow_container(
+            [self.btn_hyd_apply, self.btn_hyd_clear_mapping], spacing=4))
         self.btn_hyd_undo = QPushButton("Undo Clear")
         self.btn_hyd_redo = QPushButton("Redo Clear")
         self.btn_hyd_undo.setToolTip("Undo the last ”cleaning hydro-enrichment” value; restore the original field and provenance.")
         self.btn_hyd_redo.setToolTip("Redos the last cancelled removal operation.")
         self.btn_hyd_undo.setEnabled(False)
         self.btn_hyd_redo.setEnabled(False)
-        history.addWidget(self.btn_hyd_undo)
-        history.addWidget(self.btn_hyd_redo)
-        form.addRow(history)
-        edit_row = QHBoxLayout()
+        form.addRow(self._flow_container(
+            [self.btn_hyd_undo, self.btn_hyd_redo], spacing=4))
         self.hyd_edit_mode = QComboBox()
         self.hyd_edit_mode.addItem("Partial increase", "add")
         self.hyd_edit_mode.addItem("Local Erase", "erase")
-        self.btn_hyd_brush = QPushButton("Refine Selection with Brush")
-        edit_row.addWidget(self.hyd_edit_mode, 1)
-        edit_row.addWidget(self.btn_hyd_brush)
-        form.addRow(edit_row)
+        self.btn_hyd_brush = QPushButton("Refine with Brush")
+        self.btn_hyd_brush.setToolTip(
+            "Refine the hydraulic selection locally on the current slice; "
+            "left-drag applies the selected Partial increase / Local Erase mode.")
+        self.hyd_brush_spin = QSpinBox()
+        self.hyd_brush_spin.setRange(1, 256)
+        self.hyd_brush_spin.setValue(5)
+        self.hyd_brush_spin.setToolTip("Hydraulic refinement brush diameter in voxels (2D current slice).")
+        self.hyd_brush_spin.valueChanged.connect(self._apply_hydraulic_brush_radius)
+        form.addRow(self._flow_container(
+            [self.hyd_edit_mode, self.btn_hyd_brush,
+             QLabel("Brush diameter"), self.hyd_brush_spin], spacing=4))
         self.hyd_selection_label = QLabel(
             "Select the whole greyscale first, or click on the 3D connectivity field on the slice; the constituency only affects the hydraulic area and does not change the rock phase.")
         self.hyd_selection_label.setWordWrap(True)
@@ -1009,7 +1668,6 @@ class WorkbenchWindow(QMainWindow):
         self.btn_hyd_class.clicked.connect(self.select_entire_hydraulic_class)
         self.btn_hyd_clear.clicked.connect(self.clear_hydraulic_selection)
         self.btn_hyd_apply.clicked.connect(self.apply_hydraulic_selection)
-        self.btn_hyd_add_rf.clicked.connect(self.add_hydraulic_selection_to_rf)
         self.btn_hyd_clear_mapping.clicked.connect(self.open_hydraulic_clear_dialog)
         self.btn_hyd_undo.clicked.connect(self.undo_hydraulic_clear)
         self.btn_hyd_redo.clicked.connect(self.redo_hydraulic_clear)
@@ -1026,7 +1684,8 @@ class WorkbenchWindow(QMainWindow):
     def _build_native_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        backend_box = QGroupBox("Recognize calculation backend")
+        backend_box = QGroupBox("Native backend")
+        backend_box.setToolTip("Recognize available calculation backend and capability status.")
         backend_form = QFormLayout(backend_box)
         self.native_backend_combo = QComboBox()
         self.native_backend_combo.addItem("Dragonfly native (priority)", "native")
@@ -1043,9 +1702,12 @@ class WorkbenchWindow(QMainWindow):
         backend_form.addRow("", self.btn_native_refresh)
         layout.addWidget(backend_box)
 
-        object_box = QGroupBox("Enter object with ROI")
+        object_box = QGroupBox("Native objects")
+        object_box.setToolTip("Dragonfly channels, current ROI / MultiROI and project ROIs.")
         object_form = QFormLayout(object_box)
-        self.native_auto_sync = QCheckBox("Automatically sync Dragonfly with the current ROI (read back and add items)")
+        self.native_auto_sync = QCheckBox("Auto-sync Dragonfly current ROI")
+        self.native_auto_sync.setToolTip(
+            "Automatically read back the current Dragonfly ROI and add items when opening the page; off by default. Source Channel is never modified.")
         self.native_auto_sync.setToolTip(
             "Default closes; checking Dragonfly current selection every 2 s after opening, new ROI found "
             "Read back automatically. Source Channel will not be modified.")
@@ -1069,17 +1731,21 @@ class WorkbenchWindow(QMainWindow):
             "Click below to read ” Dragonfly Current ROI / MultiROI ”; MultiROI label by vernacular number"
             "Sorts. Select a label to read back to item 3D ROI and then apply to the space category.")
         object_form.addRow("MultiROI Label", self.native_multiroi_label_combo)
-        self.btn_native_import_label = QPushButton(
-            "Read back the selected MultiROI label as item ROI")
+        self.btn_native_import_label = QPushButton("Import MultiROI label as ROI")
+        self.btn_native_import_label.setToolTip(
+            "Read back the selected MultiROI label and add it as a project ROI.")
         self.btn_native_import_label.clicked.connect(
             self.import_native_multiroi_label)
         object_form.addRow("", self.btn_native_import_label)
-        self.btn_native_read_selection = QPushButton("Read Current Dragonfly ROI or MultiROI")
+        self.btn_native_read_selection = QPushButton("Read Current ROI / MultiROI")
+        self.btn_native_read_selection.setToolTip(
+            "Read the current Dragonfly ROI or MultiROI selection.")
         self.btn_native_read_selection.clicked.connect(self.read_native_selection)
         object_form.addRow("", self.btn_native_read_selection)
         layout.addWidget(object_box)
 
-        alg_box = QGroupBox("Native algorithms available")
+        alg_box = QGroupBox("Native algorithms")
+        alg_box.setToolTip("Algorithms available from the current Dragonfly connection.")
         alg_layout = QVBoxLayout(alg_box)
         self.native_algorithm_combo = QComboBox()
         self.native_algorithm_combo.setToolTip(
@@ -1127,12 +1793,15 @@ class WorkbenchWindow(QMainWindow):
             self.native_bool_combo.addItem(label, value)
         bool_row.addWidget(self.native_bool_combo)
         alg_layout.addLayout(bool_row)
-        self.btn_native_run = QPushButton("Run Selected Native Algorithm")
+        self.btn_native_run = QPushButton("Run Native Algorithm")
+        self.btn_native_run.setToolTip(
+            "Run the selected native Dragonfly algorithm and read back its result.")
         self.btn_native_run.clicked.connect(self.run_native_algorithm)
         alg_layout.addWidget(self.btn_native_run)
         layout.addWidget(alg_box)
 
-        tool_box = QGroupBox("Dragonfly Native Interactive Tool")
+        tool_box = QGroupBox("Native tools")
+        tool_box.setToolTip("Open and inspect Dragonfly native interactive tools.")
         tool_layout = QVBoxLayout(tool_box)
         self.native_tool_combo = QComboBox()
         tool_layout.addWidget(self.native_tool_combo)
@@ -1148,11 +1817,14 @@ class WorkbenchWindow(QMainWindow):
         self.btn_native_tool_status = QPushButton("Check Native Tool Status")
         self.btn_native_tool_status.clicked.connect(self.refresh_native_tool_status)
         tool_layout.addWidget(self.btn_native_tool_status)
-        self.btn_native_show = QPushButton(
-            "Yes. Dragonfly Show the current ROI / Space category")
+        self.btn_native_show = QPushButton("Show Selection in Dragonfly")
+        self.btn_native_show.setToolTip(
+            "Show the current ROI or spatial class in Dragonfly.")
         self.btn_native_show.clicked.connect(self.show_native_roi_in_dragonfly)
         tool_layout.addWidget(self.btn_native_show)
-        self.btn_native_apply = QPushButton("Create Spatial Class from Current Result")
+        self.btn_native_apply = QPushButton("Create Spatial Class")
+        self.btn_native_apply.setToolTip(
+            "Create a spatial phase class from the current native result.")
         self.btn_native_apply.clicked.connect(self.apply_native_result_as_phase)
         tool_layout.addWidget(self.btn_native_apply)
         self.btn_native_undo_apply = QPushButton("Undo Spatial Class")
@@ -1982,19 +2654,32 @@ class WorkbenchWindow(QMainWindow):
             return
         if getattr(self, "_hydraulic_edit_mode", None):
             self._hydraulic_edit_mode = None
-            self.btn_hyd_brush.setText("Refine Selection with Brush")
+            self.btn_hyd_brush.setText("Refine with Brush")
             self.set_tool("navigate")
             self.statusBar().showMessage("We’ve withdrawn some partial amendments to the hydro-constituent.", 4000)
             return
         if self.hyd_selection is None:
             QMessageBox.information(self, "Partially modified", "Please select the entire greyscale category or a 3D connectivity field first.")
             return
-        self.set_tool("annotation")
         self._hydraulic_edit_mode = str(self.hyd_edit_mode.currentData() or "add")
+        self.set_tool("brush")
         self.btn_hyd_brush.setText("Quit Partial fixes")
         self.statusBar().showMessage(
-            "Partial amendments to the hydraulic constituency: %s; left-click brush to unload and update the constituency."
+            "Partial amendments to the hydraulic constituency: %s; left-click brush to update the constituency."
             % ("Increase" if self._hydraulic_edit_mode == "add" else "Erase"), 10000)
+
+    def _apply_hydraulic_brush_radius(self) -> None:
+        """Apply the hydraulic brush diameter to every 2-D view."""
+        diameter = max(1, int(self.hyd_brush_spin.value()))
+        radius = max(1, diameter // 2)
+        color = (QColor("#ec7063") if getattr(self, "_hydraulic_edit_mode", None) == "erase"
+                 else QColor("#f7dc6f"))
+        for view in getattr(self, "views", {}).values():
+            try:
+                view.set_brush_radius(radius)
+                view.set_brush_color(color)
+            except AttributeError:
+                pass
 
     def _apply_hydraulic_brush_voxels(self, voxels) -> None:
         if self.hyd_selection is None or self.hyd_selection_bbox is None:
@@ -2045,7 +2730,7 @@ class WorkbenchWindow(QMainWindow):
             if phase_id is None:
                 raise SelectionError("Please select attenuation class")
             index = self.sliders[axis].value()
-            gx, gy, gz = self._annotation_global_coord(axis, index, payload)
+            gx, gy, gz = self._payload_global_coord(axis, index, payload)
             bbox = flatten_bbox_zyx(region["bbox_zyx_half_open"])
             z0, y0, x0 = int(bbox[0]), int(bbox[2]), int(bbox[4])
             local = (gz - z0, gy - y0, gx - x0)
@@ -2330,39 +3015,6 @@ class WorkbenchWindow(QMainWindow):
             % (HYDRAULIC_DOMAINS[domain_id], record["assignment_id"],
                record["voxel_count"], provenance), 10000)
 
-    def add_hydraulic_selection_to_rf(self) -> None:
-        if self.project is None or self.hyd_selection is None:
-            QMessageBox.information(self, "Add Training Sample", "Please select the greyscale category or 3D connectivity field first.")
-            return
-        try:
-            from ..ase.annotations import AnnotationRegion
-            bbox = self.hyd_selection_bbox
-            z0, z1, y0, y1, x0, x1 = (int(v) for v in bbox)
-            runs = mask_to_runs(self.hyd_selection)
-            provenance = PROVENANCE_NAMES[int(self.hyd_provenance_combo.currentData())]
-            source_roi_ids = self._roi_ids_for_mask(self.hyd_selection)
-            region = AnnotationRegion(
-                region_id="region_" + uuid.uuid4().hex[:12],
-                label=self._phase_name(self.hyd_selection_phase),
-                class_id=int(self.hyd_selection_phase),
-                plane=self.roi_plane(),
-                bbox_zyx=[z0, z1, y0, y1, x0, x1],
-                runs=runs,
-                provenance=provenance,
-                training_weight=float(self.hyd_training_weight.value()),
-                source="hydraulic_selected_mask",
-                source_roi_ids=source_roi_ids,
-                note="RF labeled samples added by the hydraulic domaind domain; not mineral real; source ROI recorded.")
-            self.project.annotation_store().add_region(region)
-            self.refresh_annotation_overlays()
-            self.statusBar().showMessage(
-                "Sample RF: %s physion, provenance = %s, weight = %.2f, runs = %d"
-                % (sum(r[3] for r in runs), provenance,
-                   region.training_weight, len(runs)), 10000)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Failed to add RF sample",
-                                "%s: %s" % (type(exc).__name__, exc))
-
     def _build_actions(self) -> None:
         toolbar = QToolBar("Main Toolbar")
         self.addToolBar(toolbar)
@@ -2393,21 +3045,28 @@ class WorkbenchWindow(QMainWindow):
         menu_file = self.menuBar().addMenu("File")
         for act in (act_new, act_open, act_save):
             menu_file.addAction(act)
+        self.recent_menu = menu_file.addMenu("Open Recent")
+        self.example_menu = menu_file.addMenu("Open Example")
+        for label, example_name in (("Example 1", "example1"),
+                                    ("Example 2 (55R)", "example2")):
+            example_action = QAction(label, self)
+            example_action.triggered.connect(
+                lambda checked=False, target=example_name:
+                self.open_example(target))
+            self.example_menu.addAction(example_action)
         menu_file.addSeparator()
         menu_file.addAction(act_export_b)
         menu_file.addAction(act_recent)
         menu_file.addSeparator()
         act_project_dir = QAction("Open Project Folder", self)
         act_project_dir.triggered.connect(self.open_project_folder)
-        act_annotations = QAction("Open Annotations", self)
-        act_annotations.triggered.connect(self.open_annotations_file)
         act_rock_labels = QAction("Open Rock Phase Labels", self)
         act_rock_labels.triggered.connect(self.open_rock_label_file)
         act_hydraulic = QAction("Open Hydraulic Mapping", self)
         act_hydraulic.triggered.connect(self.open_hydraulic_mapping_file)
         act_final_package = QAction("View final structure package", self)
         act_final_package.triggered.connect(self.open_final_structure_package)
-        for act in (act_project_dir, act_annotations, act_rock_labels,
+        for act in (act_project_dir, act_rock_labels,
                     act_hydraulic, act_final_package):
             menu_file.addAction(act)
         menu_file.addSeparator()
@@ -2417,6 +3076,24 @@ class WorkbenchWindow(QMainWindow):
         menu_view = self.menuBar().addMenu("View")
         menu_view.addAction(act_preview)
         menu_view.addSeparator()
+        self.act_left_panel = QAction("Left Panel", self)
+        self.act_left_panel.setCheckable(True)
+        self.act_left_panel.setChecked(True)
+        self.act_left_panel.setToolTip("Show or hide the left panel (Ctrl+[)")
+        self.act_left_panel.setShortcut(QKeySequence("Ctrl+["))
+        self.act_left_panel.toggled.connect(lambda checked: self._toggle_left_panel(bool(checked)))
+        self.act_right_panel = QAction("Right Panel", self)
+        self.act_right_panel.setCheckable(True)
+        self.act_right_panel.setChecked(True)
+        self.act_right_panel.setToolTip("Show or hide the right panel (Ctrl+])")
+        self.act_right_panel.setShortcut(QKeySequence("Ctrl+]"))
+        self.act_right_panel.toggled.connect(lambda checked: self._toggle_right_panel(bool(checked)))
+        toolbar.addSeparator()
+        toolbar.addAction(self.act_left_panel)
+        toolbar.addAction(self.act_right_panel)
+        menu_view.addAction(self.act_left_panel)
+        menu_view.addAction(self.act_right_panel)
+        menu_view.addSeparator()
         act_backend = QAction("Retest Backend", self)
         act_backend.triggered.connect(self.refresh_backend)
         menu_view.addAction(act_backend)
@@ -2425,15 +3102,9 @@ class WorkbenchWindow(QMainWindow):
         act_recommend.triggered.connect(self.run_recommendation)
         menu_analysis.addAction(act_recommend)
         menu_ase = self.menuBar().addMenu("3D-ASE")
-        act_ase_train = QAction("Train or Update Active Model", self)
-        act_ase_train.triggered.connect(self.train_ase)
-        menu_ase.addAction(act_ase_train)
         act_ase_predict = QAction("Predict Classes and Uncertainty", self)
         act_ase_predict.triggered.connect(self.predict_ase)
         menu_ase.addAction(act_ase_predict)
-        act_ase_query = QAction("Export Active Learning Query Points", self)
-        act_ase_query.triggered.connect(self.query_ase)
-        menu_ase.addAction(act_ase_query)
         menu_ase.addSeparator()
         act_ase_status = QAction("3D-ASE Status / CUDA", self)
         act_ase_status.triggered.connect(self.show_ase_status)
@@ -2456,8 +3127,13 @@ class WorkbenchWindow(QMainWindow):
         help_menu.addAction(about)
 
     # ------------------------------------------------------------ project
+    def _default_project_parent(self) -> str:
+        return str(self._settings.get("last_project_parent")
+                   or self._last_directory
+                   or app_paths.default_project_parent())
+
     def new_project(self) -> None:
-        dialog = NewProjectDialog(self)
+        dialog = NewProjectDialog(self, default_parent=self._default_project_parent())
         if dialog.exec() != NewProjectDialog.Accepted:
             return
         try:
@@ -2467,17 +3143,20 @@ class WorkbenchWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "New item failed", str(exc))
             return
+        self._settings.set("last_project_parent", parent_dir)
         self.set_project(project)
         self.statusBar().showMessage(
             "Already in Parent Directory %s Create items below %s" % (parent_dir, target_dir), 12000)
 
     def import_from_dragonfly(self) -> None:
         """Create a project from a real Channel subset; no whole-volume copy."""
-        dialog = DragonflyImportDialog(self)
+        dialog = DragonflyImportDialog(self, default_parent=self._default_project_parent())
         if dialog.exec() != DragonflyImportDialog.Accepted:
             return
         try:
             spec = dialog.build()
+            self._settings.set("last_project_parent",
+                               os.path.dirname(os.path.abspath(spec["target"])))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Import from Dragonfly failed", str(exc))
             return
@@ -2633,7 +3312,8 @@ class WorkbenchWindow(QMainWindow):
         return True
 
     def open_project(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Select Item Directory")
+        start = self._last_directory or app_paths.default_project_parent()
+        path = QFileDialog.getExistingDirectory(self, "Select Item Directory", start)
         if path:
             self.open_project_path(path)
 
@@ -2644,12 +3324,62 @@ class WorkbenchWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Failed to open item", str(exc))
             return False
+        self._last_directory = os.path.dirname(os.path.abspath(path))
+        self._settings.set("last_directory", self._last_directory)
         self.set_project(project)
         return True
 
+    def open_example(self, name: str) -> bool:
+        """Open a writable copy of a bundled example; never edit resources."""
+        try:
+            path, copied = app_paths.prepare_example_copy(str(name))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Open Example",
+                                "%s: %s" % (type(exc).__name__, exc))
+            return False
+        opened = self.open_project_path(path)
+        if opened:
+            self.statusBar().showMessage(
+                "%s bundled example %s copy: %s"
+                % ("Copied" if copied else "Opened existing", name, path), 12000)
+        return opened
+
     def set_project(self, project: Project) -> None:
+        self._loading_project = True
         self.project = project
+        self._settings.add_recent_project(project.root_dir)
+        self._settings.set("last_directory", os.path.dirname(project.root_dir))
+        self._last_directory = os.path.dirname(project.root_dir)
+        self._refresh_recent_menu()
         self.volume = project.volume()
+        self._active_roi_id = None
+        self._preview_roi = None
+        self._pending_hydraulic_voxels = None
+        self._hydraulic_edit_mode = None
+        self.view3d_model = None
+        self._view3d_target_key = None
+        self._view3d_camera_ready = False
+        self._view3d_pending_camera = False
+        self._view3d_render_cache = None
+        self._reset_project_display_state()
+        saved3d = project.view3d if isinstance(project.view3d, dict) else {}
+        saved_mode = saved3d.get("mode")
+        if saved_mode == "Mobile Tabs":
+            saved_mode = "Hydraulic Domains"
+        if hasattr(self, "preview_mode_combo"):
+            self.preview_mode_combo.blockSignals(True)
+            self.preview_mode_combo.setCurrentText(
+                saved_mode if saved_mode in MODES else MODES[0])
+            self.preview_mode_combo.blockSignals(False)
+        if hasattr(self, "preview_stride_spin"):
+            try:
+                saved_stride = max(1, min(64, int(saved3d.get("stride", 1))))
+            except Exception:  # noqa: BLE001
+                saved_stride = 1
+            self.preview_stride_spin.blockSignals(True)
+            self.preview_stride_spin.setValue(saved_stride)
+            self.preview_stride_spin.blockSignals(False)
+        self._reset_preview_clip_ui(reset_stride=False)
         if hasattr(self, "native_multiroi_label_combo"):
             self.native_multiroi_label_combo.clear()
             self._native_last_multiroi = None
@@ -2666,7 +3396,6 @@ class WorkbenchWindow(QMainWindow):
         self.hyd_selection_source = None
         self._hydraulic_region_cache = None
         self._hydraulic_region_cache_entry = None
-        self._annotation_display_cache = None
         self._hydraulic_labels_cache = None
         nz, ny, nx = self.volume.shape
         # Choose the plane that exposes the two long edges, but never lock the
@@ -2733,28 +3462,18 @@ class WorkbenchWindow(QMainWindow):
         if hasattr(self, "native_status_label"):
             self.native_status_label.setText(
                 "The item is loaded; click ”Detecting Native Capability” to read the Dragonfly actual plugin/ API.")
-        self.view3d_model = None
-        self._init_view3d_model()
+        self._loading_project = False
+        if self.view3d_model is None:
+            self._init_view3d_model()
         self._view3d_camera_ready = False
-        self._view3d_pending_camera = bool((project.view3d or {}).get("camera"))
-        if self.view3d_model is not None and self.project.view3d:
-            mode = self.project.view3d.get("mode")
-            if mode == "Mobile Tabs":
-                mode = "Hydraulic Domains"  # migrate the removed duplicate mode
-            if mode in MODES:
-                self.preview_mode_combo.setCurrentText(mode)
-            if "stride" in self.project.view3d:
-                self.preview_stride_spin.setValue(int(self.project.view3d["stride"]))
-        # Do not build the 3-D scene while opening a project.  On a full 500 x
-        # 1800 x 2300 CT this construction can consume several GB and block the
-        # main window before it is even shown.  The 3-D tab refreshes itself on
-        # first activation; only refresh here when that tab is already active
-        # (for example when switching projects from the preview page).
+        self._view3d_pending_camera = False
+        # Do not build the 3-D scene while opening a project.  The 3-D tab
+        # refreshes itself on first activation; only refresh here when that tab
+        # is already active (for example switching projects from preview).
         if self.tabs.currentIndex() == getattr(self, "preview_tab_index", -1):
             QTimer.singleShot(0, lambda: self.refresh_3d(force=True))
         else:
-            self.preview_status.setText(
-                "The 3D scene has not yet been constructed; the current ROI is constructed after opening the 3D Preview tab.")
+            self._set_3d_waiting_status()
         self.hist_view.set_histogram(None)
         self.statusBar().showMessage("Item loaded: %s" % project.root_dir)
         self.setWindowTitle("%s v%s — %s" % (APP_TITLE, __version__, project.name))
@@ -2786,9 +3505,8 @@ class WorkbenchWindow(QMainWindow):
             QMessageBox.critical(self, "Save Failed", str(exc))
 
     def open_manual(self) -> None:
-        """Open the local user guide."""
-        docs = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir,
-                                           os.pardir, "docs"))
+        """Open the local user guide from bundled read-only resources."""
+        docs = app_paths.resource_path("docs")
         candidates = [os.path.join(docs, name) for name in
                       ("user-guide.pdf", "user-guide.md")]
         for path in candidates:
@@ -2811,15 +3529,6 @@ class WorkbenchWindow(QMainWindow):
             QMessageBox.information(self, "Project Folders", "Please open the item first.")
             return
         self._open_existing(self.project.root_dir, "Project Folders")
-
-    def open_annotations_file(self) -> None:
-        if self.project is None:
-            QMessageBox.information(self, "Manual Notation", "Please open the item first.")
-            return
-        path = self.project.annotations_file
-        if not os.path.isfile(path):
-            path = os.path.dirname(path)
-        self._open_existing(path, "Manually label files")
 
     def open_rock_label_file(self) -> None:
         if self.project is None:
@@ -2875,8 +3584,8 @@ class WorkbenchWindow(QMainWindow):
             f"Build {build['build_id']} ({build['source']})\n\n"
             f"{DISPLAY_SUBTITLE}\n{DISPLAY_SUBTITLE_ZH}\n\n"
             "The desktop interface prepares micro-CT volumes for downstream modeling. "
-            "It supports orthogonal ROI editing, sparse brush annotation, "
-            "intensity segmentation, hydraulic domain mapping, and verified structure export.\n\n"
+            "It supports orthogonal ROI editing, intensity segmentation, "
+            "hydraulic domain mapping, and verified structure export.\n\n"
             "When a Dragonfly session supports them, the workbench can run native thresholds, "
             "Local Otsu, ROI Boolean operations, 3D connected components, and MultiROI read-back. "
             "Native interactive tools keep their own operator steps.\n\n"
@@ -2895,19 +3604,6 @@ class WorkbenchWindow(QMainWindow):
             "on the measured or assumed spacing.<br><br>"
             "The preview shows bounds, voxel count, and physical size. Save the project "
             "to keep the ROI and its geometry. The source volume is read-only.")
-
-    def show_brush_help(self) -> None:
-        QMessageBox.information(
-            self, "Annotation Brush Help",
-            "<b>Record samples for segmentation</b><br>"
-            "Choose a class, label source, training weight, and diameter in voxels. "
-            "Use 2D mode for the current slice or set a depth in 3D mode to include "
-            "nearby slices on the perpendicular axis.<br><br>"
-            "Drag to paint. Right-drag erases, or enable left-button erase mode. "
-            "Use Undo Stroke and Redo Stroke to review changes. "
-            "Manual labels take priority over weak labels.<br><br>"
-            "Brush strokes supply training samples. Use the hydraulic-domain controls "
-            "to edit hydraulic assignments and the ROI tools to edit analysis regions.")
 
     # -------------------------------------------------------------- ROI
     def recommended_plane(self) -> str:
@@ -2998,33 +3694,31 @@ class WorkbenchWindow(QMainWindow):
             self.set_tool("navigate")
 
     def set_tool(self, tool: str) -> None:
-        allowed = ("navigate", "rectangle", "rectangle_cuboid", "annotation",
+        allowed = ("navigate", "rectangle", "rectangle_cuboid", "brush",
                    "probe")
         if tool not in allowed:
             tool = "navigate"
-        if getattr(self, "_hydraulic_edit_mode", None):
+        if getattr(self, "_hydraulic_edit_mode", None) and tool != "brush":
             self._hydraulic_edit_mode = None
             self._pending_hydraulic_voxels = None
             if hasattr(self, "btn_hyd_brush"):
-                self.btn_hyd_brush.setText("Refine Selection with Brush")
+                self.btn_hyd_brush.setText("Refine with Brush")
         leaving_probe = (getattr(self, "current_tool", "") == "probe"
                          and tool != "probe")
         self.current_tool = tool
-        self._pending_annotation = None
         if leaving_probe and hasattr(self, "views"):
             self._clear_probe(
                 message="Probe closed. Select Probe to resume.")
         for name, btn in (("navigate", self.btn_navigate),
                           ("rectangle", self.btn_rect),
                           ("rectangle_cuboid", self.btn_rect_cuboid),
-                          ("annotation", self.btn_annotate),
                           ("probe", self.btn_probe)):
             btn.setChecked(name == tool)
         active_axis = self.roi_view_axis() if self.volume is not None else "z"
         for axis, view in self.views.items():
-            if tool == "annotation":
-                view.set_tool("annotation")
-                view.set_brush_radius(max(1, int(self.brush_spin.value()) // 2))
+            if tool == "brush":
+                view.set_tool("brush")
+                self._apply_hydraulic_brush_radius()
             elif tool == "probe":
                 view.set_tool("probe")
             elif axis != active_axis:
@@ -3034,7 +3728,7 @@ class WorkbenchWindow(QMainWindow):
             else:
                 view.set_tool(tool)
         labels = {"rectangle": "Draw Cube", "rectangle_cuboid": "Draw Cuboid",
-                  "annotation": "Annotation Brush", "probe": "Probe"}
+                  "brush": "Hydraulic brush", "probe": "Probe"}
         if tool == "probe":
             self.statusBar().showMessage(
                 "Probe active. Click to inspect a voxel or right-click to clear. "
@@ -3044,82 +3738,11 @@ class WorkbenchWindow(QMainWindow):
                 "Current tool: %s (ROI plane %s)"
                 % (labels.get(tool, tool), self.roi_plane()))
 
-    def _apply_brush_radius(self) -> None:
-        diameter = max(1, int(self.brush_spin.value()))
-        radius = max(0, diameter // 2)
-        depth = max(1, int(self.brush_depth_spin.value()))
-        if hasattr(self, "brush_size_label"):
-            try:
-                spacing = self.volume.manifest.spacing_m_xyz if self.volume else (1, 1, 1)
-                plane = self.roi_plane()
-                if plane == "XY":
-                    in_plane = (spacing[1], spacing[2])
-                elif plane == "XZ":
-                    in_plane = (spacing[0], spacing[2])
-                else:
-                    in_plane = (spacing[0], spacing[1])
-                normal = {"XY": spacing[0], "XZ": spacing[1], "YZ": spacing[2]}[plane]
-                self.brush_size_label.setText(
-                    "About %.2f – %.2f μm diameter; this viewer body %.2f – %.2f μm;"
-                    "3D Depth %d Layer %.2f μm"
-                    % (diameter * min(in_plane) * 1e6,
-                       diameter * max(in_plane) * 1e6,
-                       min(in_plane) * 1e6, max(in_plane) * 1e6,
-                       depth, depth * normal * 1e6))
-            except Exception:  # noqa: BLE001
-                self.brush_size_label.setText("")
-        self._annotation_color_button()
-        for view in getattr(self, "views", {}).values():
-            try:
-                view.set_brush_radius(max(1, radius))
-                view.set_brush_color(QColor(self._annotation_color()))
-            except AttributeError:
-                pass
-
-    def _current_annotation_label(self) -> str:
-        return str(self.annotation_label.currentText()).strip()
-
-    def _annotation_color(self) -> str:
-        label = self._current_annotation_label()
-        return self._annotation_colors.get(label, "#a6acaf")
-
-    def _annotation_color_button(self) -> None:
-        btn = getattr(self, "btn_annotation_color", None)
-        if btn is None:
-            return
-        color = QColor(self._annotation_color())
-        btn.setStyleSheet(
-            "QPushButton { background-color: %s; color: %s; }"
-            % (color.name(), "#111111" if color.lightness() > 140 else "#ffffff"))
-
-    def choose_annotation_color(self) -> None:
-        color = QColorDialog.getColor(QColor(self._annotation_color()), self,
-                                      "Select a category colour for the label")
-        if not color.isValid():
-            return
-        label = self._current_annotation_label()
-        if not label:
-            QMessageBox.warning(self, "Category is empty", "Please enter the name of the category first.")
-            return
-        self._annotation_colors[label] = color.name()
-        self._annotation_color_button()
-        self.refresh_annotation_overlays()
-
-    def _plane_for_view_axis(self, axis: str) -> str:
-        return {"z": "XY", "y": "XZ", "x": "YZ"}[axis]
-
     def _brush_voxels(self, axis: str, index: int, payload: Dict) -> List[List[int]]:
-        """Generate one brush dab in original (x,y,z), honouring 2D/3D depth."""
-        x, y, z = self._annotation_global_coord(axis, index, payload)
-        diameter = max(1, int(self.brush_spin.value()))
+        """Generate one 2-D hydraulic brush dab in original (x,y,z)."""
+        x, y, z = self._payload_global_coord(axis, index, payload)
+        diameter = max(1, int(self.hyd_brush_spin.value()))
         radius = max(0, diameter // 2)
-        mode = "3D" if "3D" in self.brush_mode_combo.currentText() else "2D"
-        depth = max(1, int(self.brush_depth_spin.value())) if mode == "3D" else 1
-        normal = {"z": "Z", "y": "Y", "x": "X"}[axis]
-        dn_lo, dn_hi = (0, 0)
-        if depth > 1:
-            dn_lo = -(depth // 2)
-            dn_hi = dn_lo + depth - 1
         in_plane = {"z": ("X", "Y"), "y": ("X", "Z"), "x": ("Y", "Z")}[axis]
         dims = {"X": self.volume.shape[2], "Y": self.volume.shape[1],
                 "Z": self.volume.shape[0]}
@@ -3129,33 +3752,24 @@ class WorkbenchWindow(QMainWindow):
             for db in range(-radius, radius + 1):
                 if da * da + db * db > radius * radius:
                     continue
-                for dn in range(dn_lo, dn_hi + 1):
-                    coord = dict(anchor)
-                    coord[in_plane[0]] = anchor[in_plane[0]] + da
-                    coord[in_plane[1]] = anchor[in_plane[1]] + db
-                    coord[normal] = anchor[normal] + dn
-                    if not (0 <= coord["X"] < dims["X"] and
-                            0 <= coord["Y"] < dims["Y"] and
-                            0 <= coord["Z"] < dims["Z"]):
-                        continue
-                    out.append([coord["X"], coord["Y"], coord["Z"]])
+                coord = dict(anchor)
+                coord[in_plane[0]] = anchor[in_plane[0]] + da
+                coord[in_plane[1]] = anchor[in_plane[1]] + db
+                if not (0 <= coord["X"] < dims["X"] and
+                        0 <= coord["Y"] < dims["Y"] and
+                        0 <= coord["Z"] < dims["Z"]):
+                    continue
+                out.append([coord["X"], coord["Y"], coord["Z"]])
         return out
 
-    def _annotation_global_coord(self, axis: str, index: int,
-                                 payload: Dict) -> Tuple[int, int, int]:
-        """Map a displayed slice point to original (x,y,z), including flip."""
+    def _payload_global_coord(self, axis: str, index: int,
+                              payload: Dict) -> Tuple[int, int, int]:
+        """Map an original slice point to original (x,y,z)."""
         if self.volume is None:
             raise ValueError("Not yet loaded")
         nz, ny, nx = self.volume.shape
         col = int(payload["x"])
         row = int(payload["y"])
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            if axis == "z":
-                row = ny - 1 - row
-            elif axis == "y":
-                row = nz - 1 - row
-            else:
-                row = nz - 1 - row
         if axis == "z":
             x, y, z = col, row, int(index)
         elif axis == "y":
@@ -3166,122 +3780,41 @@ class WorkbenchWindow(QMainWindow):
             raise ValueError("Pointing coordinates crossed: %s" % ((x, y, z),))
         return x, y, z
 
-    def on_annotation_painted(self, axis: str, payload: Dict) -> None:
+    def on_brush_painted(self, axis: str, payload: Dict) -> None:
         if self.project is None or self.volume is None:
             return
+        if not getattr(self, "_hydraulic_edit_mode", None):
+            return
         try:
-            label = self._current_annotation_label()
-            if not label:
-                raise ValueError("Mark categories as empty")
             voxels = self._brush_voxels(axis, self.sliders[axis].value(), payload)
             if not voxels:
                 return
-            if getattr(self, "_hydraulic_edit_mode", None):
-                pending = self._pending_hydraulic_voxels
-                if pending is None:
-                    pending = {"voxels": set(), "axis": axis}
-                    self._pending_hydraulic_voxels = pending
-                pending["voxels"].update(tuple(v) for v in voxels)
-                self.statusBar().showMessage(
-                    "The hydro-constituency revision is under way: cumulative %d brushes (effective after release of mouse)"
-                    % len(pending["voxels"]), 3000)
-                return
-            erase = (bool(payload.get("erase")) or
-                     bool(getattr(self, "annotation_erase_toggle", None) and
-                          self.annotation_erase_toggle.isChecked()))
-            pending = getattr(self, "_pending_annotation", None)
-            key = (axis, label, erase, self._plane_for_view_axis(axis))
-            if pending is not None and pending["key"] != key:
-                self.finish_annotation_stroke(axis, {})
-                pending = None
+            pending = self._pending_hydraulic_voxels
             if pending is None:
-                pending = {"key": key, "voxels": set(),
-                           "label": label, "axis": axis,
-                           "plane": self._plane_for_view_axis(axis),
-                           "erase": erase,
-                           "slice_index": int(self.sliders[axis].value())}
-                self._pending_annotation = pending
+                pending = {"voxels": set(), "axis": axis}
+                self._pending_hydraulic_voxels = pending
             pending["voxels"].update(tuple(v) for v in voxels)
             self.statusBar().showMessage(
-                "Writing in progress: %s %s, cumulative %d individual (to leave the mouse as a thin record)"
-                % ("Erase " if erase else "", label, len(pending["voxels"])), 3000)
+                "Hydraulic local refinement in progress: %d voxels (applied on mouse release)"
+                % len(pending["voxels"]), 3000)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Description failed", "%s: %s" % (type(exc).__name__, exc))
-
-    def finish_annotation_stroke(self, axis: str, payload: Dict) -> None:
-        hydraulic_pending = getattr(self, "_pending_hydraulic_voxels", None)
-        if hydraulic_pending and getattr(self, "_hydraulic_edit_mode", None):
-            self._pending_hydraulic_voxels = None
-            try:
-                self._apply_hydraulic_brush_voxels(hydraulic_pending["voxels"])
-                self.statusBar().showMessage(
-                    "Watered constituencies are already local %s: %d brushes"
-                    % ("Increase" if self._hydraulic_edit_mode == "add" else "Erase",
-                       len(hydraulic_pending["voxels"])), 6000)
-            except Exception as exc:  # noqa: BLE001
-                QMessageBox.warning(self, "Partial fixes failed",
-                                    "%s: %s" % (type(exc).__name__, exc))
-            return
-        pending = getattr(self, "_pending_annotation", None)
-        self._pending_annotation = None
-        if not pending or not pending.get("voxels"):
-            return
-        if self.project is None:
-            return
-        try:
-            from ..ase.annotations import AnnotationStroke
-            stroke = AnnotationStroke(
-                stroke_id="stroke_" + uuid.uuid4().hex[:12],
-                label=pending["label"],
-                class_id=int(ANNOTATION_CLASS_IDS.get(pending["label"], 0)),
-                plane=pending["plane"],
-                slice_index=int(pending["slice_index"]),
-                voxels=[list(v) for v in sorted(pending["voxels"])],
-                brush_radius=max(0, int(self.brush_spin.value()) // 2),
-                brush_diameter=max(1, int(self.brush_spin.value())),
-                brush_depth=max(1, int(self.brush_depth_spin.value())),
-                brush_mode="3D" if "3D" in self.brush_mode_combo.currentText() else "2D",
-                color=self._annotation_colors.get(pending["label"], "#a6acaf"),
-                erase=bool(pending["erase"]),
-                provenance=PROVENANCE_NAMES[int(
-                    self.annotation_provenance_combo.currentData())],
-                training_weight=float(self.annotation_weight_spin.value()),
-                source="gui_brush")
-            self.project.annotation_store().add_stroke(stroke)
-            self.refresh_annotation_overlays()
-            self.statusBar().showMessage(
-                "Saved brushes %s ： %s %s ， %d Individual, plane = %s ♪ Slice ♪ %d"
-                % (stroke.stroke_id, "Erase " if stroke.erase else "",
-                   stroke.label, len(stroke.voxels), stroke.plane,
-                   stroke.slice_index), 8000)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Failed to save tab",
+            QMessageBox.warning(self, "Hydraulic brush failed",
                                 "%s: %s" % (type(exc).__name__, exc))
 
-    def undo_annotation_stroke(self) -> None:
-        if self.project is None:
+    def finish_brush_stroke(self, axis: str, payload: Dict) -> None:
+        pending = getattr(self, "_pending_hydraulic_voxels", None)
+        if not pending or not getattr(self, "_hydraulic_edit_mode", None):
             return
-        stroke = self.project.annotation_store().undo_stroke()
-        if stroke is None:
-            self.statusBar().showMessage("There are no decorative drawings.", 4000)
-            return
-        self.refresh_annotation_overlays()
-        self.statusBar().showMessage("Brush %s (source record retention, redoable)"
-                                     % stroke.stroke_id, 5000)
-
-    def redo_annotation_stroke(self) -> None:
-        if self.project is None:
-            return
-        stroke = self.project.annotation_store().redo_stroke()
-        if stroke is None:
-            self.statusBar().showMessage("There is no reworkable pen.", 4000)
-            return
-        self.refresh_annotation_overlays()
-        self.statusBar().showMessage("Reworked pen %s" % stroke.stroke_id, 5000)
-
-    def refresh_annotation_overlays(self) -> None:
-        for axis in self.views:
-            self.refresh_view(axis)
+        self._pending_hydraulic_voxels = None
+        try:
+            self._apply_hydraulic_brush_voxels(pending["voxels"])
+            self.statusBar().showMessage(
+                "Hydraulic local refinement applied (%s): %d voxels"
+                % ("Increase" if self._hydraulic_edit_mode == "add" else "Erase",
+                   len(pending["voxels"])), 6000)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Hydraulic brush failed",
+                                "%s: %s" % (type(exc).__name__, exc))
 
     def _plane_payload_uv(self, payload: Dict) -> Tuple[float, float]:
         plane = self.roi_plane()
@@ -3296,7 +3829,7 @@ class WorkbenchWindow(QMainWindow):
         return self._uv_from_payload_point(float(payload["x"]), float(payload["y"]))
 
     def _uv_from_payload_point(self, px: float, py: float) -> Tuple[float, float]:
-        """Map canvas (column,row) to plane coordinates (u,v) with optional flip."""
+        """Map canvas (column,row) to original plane coordinates (u,v)."""
         plane = self.roi_plane()
         if self.volume is None:
             raise ROIError("Not yet loaded")
@@ -3306,10 +3839,7 @@ class WorkbenchWindow(QMainWindow):
             height, width = self.volume.shape[0], self.volume.shape[2]
         else:
             height, width = self.volume.shape[0], self.volume.shape[1]
-        v = float(py)
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            v = float(height - 1) - v
-        return min(max(float(px), 0.0), width), min(max(v, 0.0), height)
+        return min(max(float(px), 0.0), width), min(max(float(py), 0.0), height)
 
     def _roi_from_payload(self, payload: Dict) -> Tuple[ROI, Dict]:
         plane = self.roi_plane()
@@ -3442,12 +3972,7 @@ class WorkbenchWindow(QMainWindow):
             self.roi_name_edit.setText("ROI preview invalid: %s" % exc)
 
     def _cube_roi_params(self, payload: Dict) -> Dict[str, float]:
-        """Convert a drawn XY rectangle into a cube using the Z interval as side.
-
-        The display can be vertically flipped (Y↑); mouse coordinates are first
-        converted back to array indices.  The returned rectangle has equal X/Y
-        side lengths and exactly the Z length, so the ROI is a true cube.
-        """
+        """Convert a drawn XY rectangle into a cube using the Z interval as side."""
         if self.volume is None:
             raise ROIError("Data not yet loaded")
         if payload.get("shape_kind") != "rectangle":
@@ -3458,9 +3983,6 @@ class WorkbenchWindow(QMainWindow):
         x1 = float(p["x1"])
         y1 = float(p["y1"])
         ny, nx = self.volume.shape[1], self.volume.shape[2]
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            # displayed row increases upward: array y = ny - display y
-            y0, y1 = ny - y1, ny - y0
         z0 = int(self.z_start_spin.value())
         z1 = int(self.z_end_spin.value())
         if z1 <= z0:
@@ -3490,9 +4012,6 @@ class WorkbenchWindow(QMainWindow):
         y0 = float(p["y0"])
         x1 = float(p["x1"])
         y1 = float(p["y1"])
-        ny = self.volume.shape[1]
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            y0, y1 = ny - y1, ny - y0
         z0 = int(self.z_start_spin.value())
         z1 = int(self.z_end_spin.value())
         if z1 <= z0:
@@ -3521,10 +4040,9 @@ class WorkbenchWindow(QMainWindow):
         if axis in self.sliders and not (n0 <= self.sliders[axis].value() < n1):
             self.sliders[axis].setValue((n0 + n1 - 1) // 2)
         self._update_roi_preview_label(roi)
-        self.refresh_roi_list()
-        self.refresh_views()
         self.hist = None
-        self._reload_view3d_bounds()
+        # A newly drawn ROI becomes the unified 2-D outline / 3-D preview target.
+        self.refresh_roi_list(select_id=roi.roi_id)
         self.statusBar().showMessage(
             "Added %s: %s" % (roi.name, self._roi_stats_text(roi)))
 
@@ -3598,35 +4116,143 @@ class WorkbenchWindow(QMainWindow):
             QMessageBox.critical(self, "Create Dragonfly ROI Failed",
                                  "%s: %s" % (type(exc).__name__, exc))
 
-    def refresh_roi_list(self) -> None:
-        self.roi_list.clear()
-        if self.project is None:
-            return
-        for roi in self.project.rois:
-            n0, n1 = roi.normal_bounds(self.volume.shape)
-            item = QListWidgetItem("%s  %s %s=[%d,%d)  %s"
-                                   % (roi.name, roi.plane, roi.plane_axes()[2],
-                                      n0, n1, roi.shape_kind))
-            item.setData(Qt.UserRole, roi.roi_id)
-            self.roi_list.addItem(item)
-        if hasattr(self, "native_roi_combo"):
-            self._populate_native_project_objects()
-
-    def current_roi(self) -> Optional[ROI]:
-        item = self.roi_list.currentItem()
-        if item is None or self.project is None:
+    def _roi_by_id(self, roi_id: Optional[str]) -> Optional[ROI]:
+        if self.project is None or not roi_id:
             return None
-        roi_id = item.data(Qt.UserRole)
         for roi in self.project.rois:
             if roi.roi_id == roi_id:
                 return roi
         return None
 
+    def _update_roi_selection_label(self) -> None:
+        if not hasattr(self, "roi_selection_label"):
+            return
+        target = self.current_roi()
+        if target is None:
+            self.roi_selection_label.setText("Preview target: Full sample")
+        else:
+            self.roi_selection_label.setText(
+                "Preview target: %s (roi_id %s)" % (target.name, target.roi_id))
+        if hasattr(self, "btn_clear_roi_selection"):
+            self.btn_clear_roi_selection.setEnabled(
+                target is not None or bool(self.selected_roi_ids()))
+
+    def _select_roi_item(self, item: Optional[QListWidgetItem]) -> None:
+        self._updating_roi_list = True
+        try:
+            self.roi_list.blockSignals(True)
+            self.roi_list.clearSelection()
+            if item is not None:
+                item.setSelected(True)
+                self.roi_list.setCurrentItem(item)
+                self._active_roi_id = str(item.data(Qt.UserRole))
+            else:
+                self.roi_list.setCurrentItem(None)
+                self._active_roi_id = None
+        finally:
+            self.roi_list.blockSignals(False)
+            self._updating_roi_list = False
+
+    def refresh_roi_list(self, select_id: Optional[str] = None) -> None:
+        self._updating_roi_list = True
+        try:
+            self.roi_list.blockSignals(True)
+            self.roi_list.clear()
+            if self.project is not None and self.volume is not None:
+                for roi in self.project.rois:
+                    n0, n1 = roi.normal_bounds(self.volume.shape)
+                    item = QListWidgetItem("%s  %s %s=[%d,%d)  %s"
+                                           % (roi.name, roi.plane, roi.plane_axes()[2],
+                                              n0, n1, roi.shape_kind))
+                    item.setData(Qt.UserRole, roi.roi_id)
+                    item.setToolTip(
+                        "roi_id=%s | shape=%s | color=%s"
+                        % (roi.roi_id, roi.shape_kind, roi.color))
+                    self.roi_list.addItem(item)
+            self._active_roi_id = None
+            self.roi_list.setCurrentItem(None)
+            if select_id:
+                for row in range(self.roi_list.count()):
+                    item = self.roi_list.item(row)
+                    if str(item.data(Qt.UserRole)) == str(select_id):
+                        item.setSelected(True)
+                        self.roi_list.setCurrentItem(item)
+                        self._active_roi_id = str(select_id)
+                        break
+            self.roi_list.blockSignals(False)
+        finally:
+            self._updating_roi_list = False
+        if hasattr(self, "native_roi_combo"):
+            self._populate_native_project_objects()
+        self._after_roi_selection_change(force=True)
+
+    def _on_roi_item_clicked(self, item: Optional[QListWidgetItem]) -> None:
+        if self._updating_roi_list or item is None:
+            return
+        rid = str(item.data(Qt.UserRole) or "")
+        if item.isSelected():
+            self._active_roi_id = rid
+        elif self._active_roi_id == rid:
+            ids = self.selected_roi_ids()
+            self._active_roi_id = ids[-1] if ids else None
+        self._after_roi_selection_change()
+
+    def _on_roi_selection_changed(self) -> None:
+        if self._updating_roi_list:
+            return
+        ids = self.selected_roi_ids()
+        if not ids:
+            self._active_roi_id = None
+        elif self._active_roi_id not in ids:
+            current = self.roi_list.currentItem()
+            current_id = (str(current.data(Qt.UserRole))
+                          if current is not None and current.isSelected() else "")
+            self._active_roi_id = current_id if current_id in ids else ids[-1]
+        self._after_roi_selection_change()
+
+    def clear_roi_selection(self) -> None:
+        """Clear the selection target only; never deletes any ROI."""
+        if self.project is None or not hasattr(self, "roi_list"):
+            return
+        self._select_roi_item(None)
+        self._after_roi_selection_change(force=True)
+        self.statusBar().showMessage(
+            "ROI selection cleared (selection only; ROIs are unchanged).", 4000)
+
+    def _after_roi_selection_change(self, force: bool = False) -> None:
+        self._update_roi_selection_label()
+        if self.project is None or self.volume is None:
+            return
+        # Refresh only the visible 2-D page; other pages refresh on activation.
+        axis = self._active_view_axis()
+        if axis is not None:
+            self.refresh_view(axis)
+        self._sync_view3d_target(force=force)
+        target = self.current_roi()
+        if target is not None and hasattr(self, "probe_label"):
+            self.statusBar().showMessage(
+                "Selected ROI target: %s" % target.name, 4000)
+
+    def current_roi(self) -> Optional[ROI]:
+        """Return the single active preview/outline target, if any.
+
+        Selection is tracked by stable roi_id and must still be part of the
+        list selection.  A list that merely has keyboard focus or a current
+        row after clearSelection() counts as no selection.
+        """
+        if self.project is None or not hasattr(self, "roi_list"):
+            return None
+        ids = set(self.selected_roi_ids())
+        rid = self._active_roi_id
+        if not rid or rid not in ids:
+            return None
+        return self._roi_by_id(rid)
+
     def undo_roi(self) -> None:
         if self.project and self.project.rois.undo():
+            self._preview_roi = None
             self.refresh_roi_list()
-            self.refresh_views()
-            self._reload_view3d_bounds()
+            self.hist = None
             self.statusBar().showMessage("Undo previous ROI operation")
 
     def duplicate_roi(self) -> None:
@@ -3635,23 +4261,22 @@ class WorkbenchWindow(QMainWindow):
             return
         self.project.rois.duplicate(roi.roi_id)
         self.refresh_roi_list()
-        self.refresh_views()
-        self._reload_view3d_bounds()
 
     def selected_roi_ids(self) -> List[str]:
-        if self.project is None:
+        if self.project is None or not hasattr(self, "roi_list"):
             return []
+        valid = {roi.roi_id for roi in self.project.rois}
         order = {roi.roi_id: i for i, roi in enumerate(self.project.rois)}
         ids = [str(item.data(Qt.UserRole)) for item in self.roi_list.selectedItems()
                if item.data(Qt.UserRole)]
+        ids = [rid for rid in ids if rid in valid]
         return sorted(dict.fromkeys(ids), key=lambda rid: order.get(rid, 1 << 30))
 
     def _roi_list_context_menu(self, pos) -> None:
         item = self.roi_list.itemAt(pos)
         if item is not None and not item.isSelected():
-            self.roi_list.clearSelection()
-            item.setSelected(True)
-            self.roi_list.setCurrentItem(item)
+            self._select_roi_item(item)
+            self._after_roi_selection_change()
         menu = QMenu(self.roi_list)
         delete_action = menu.addAction("Delete the selected ROI...")
         delete_action.triggered.connect(self.delete_selected_rois)
@@ -3756,7 +4381,6 @@ class WorkbenchWindow(QMainWindow):
         self._hydraulic_region_cache = None
         self._hydraulic_region_cache_entry = None
         self._hydraulic_labels_cache = None
-        self._annotation_display_cache = None
         self.hist = None
         self.last_recommendation = None
         self.last_handoff = None
@@ -3770,8 +4394,6 @@ class WorkbenchWindow(QMainWindow):
         self.refresh_views()
         self.refresh_hydraulic_table()
         self.refresh_phase_table()
-        self._reload_view3d_bounds()
-        self.refresh_3d(force=True)
         mode = result.get("hydraulic_mode")
         self.statusBar().showMessage(
             "ROI: %s; hydraulic mode = %s; remaining ROI = %d"
@@ -3812,29 +4434,30 @@ class WorkbenchWindow(QMainWindow):
             roi_mask = np.zeros(slice_shape, dtype=bool)
             for roi in project.rois:
                 if roi.visible:
-                    roi_mask |= roi.mask_view("z", z_index, volume.shape)
+                    try:
+                        roi_mask |= roi.mask_view("z", z_index, volume.shape)
+                    except Exception:  # noqa: BLE001
+                        continue
         elif axis == "y":
             gray = volume.slice_xz(index)
             slice_shape = (nz, nx)
             roi_mask = np.zeros(slice_shape, dtype=bool)
             for roi in project.rois:
                 if roi.visible:
-                    roi_mask |= roi.mask_view("y", index, volume.shape)
+                    try:
+                        roi_mask |= roi.mask_view("y", index, volume.shape)
+                    except Exception:  # noqa: BLE001
+                        continue
         else:
             gray = volume.slice_yz(index)
             slice_shape = (nz, ny)
             roi_mask = np.zeros(slice_shape, dtype=bool)
             for roi in project.rois:
                 if roi.visible:
-                    roi_mask |= roi.mask_view("x", index, volume.shape)
-        # Array row 0 is the first physical voxel.  For the conventional display
-        # used by Dragonfly and the 3-D viewer, put the higher Y/Z coordinate at
-        # the top (Y↑ / Z↑).  Flip the gray slice and its overlays together so
-        # they stay pixel-aligned.  ROI mouse coordinates are converted back in
-        # _cube_roi_params().
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            gray = np.flipud(gray)
-            roi_mask = np.flipud(roi_mask)
+                    try:
+                        roi_mask |= roi.mask_view("x", index, volume.shape)
+                    except Exception:  # noqa: BLE001
+                        continue
         return gray, roi_mask
 
     def refresh_view(self, axis: str) -> None:
@@ -3845,9 +4468,15 @@ class WorkbenchWindow(QMainWindow):
         window = (self.window_min.value(), self.window_max.value())
         count = self.sliders[axis].maximum() + 1
         view = self.views[axis]
-        view.set_vertical_arrow("↑" if self.axis_up.isChecked() else "↓")
-        view.set_vertical_flip(self.axis_up.isChecked())
         view.set_slice(gray, index, count, window)
+        view.set_rotation(int(self._view_rotations.get(axis, 0)))
+        try:
+            selected = self.current_roi()
+            outline = (selected.mask_view(axis, index, self.volume.shape)
+                       if selected is not None else None)
+        except Exception:  # noqa: BLE001
+            outline = None
+        view.set_roi_outline(outline)
         overlays = []
         if roi_mask.any():
             overlays.append((roi_mask, QColor(255, 255, 255), 40))
@@ -3872,12 +4501,8 @@ class WorkbenchWindow(QMainWindow):
                         m |= roi.mask_view(axis, index, self.volume.shape)
                     except Exception:  # noqa: BLE001
                         continue
-                if self.axis_up.isChecked():
-                    m = np.flipud(m)
                 if m.any():
                     overlays.append((m, _phase_color(phase), 140))
-        for label, color, ann_mask in self._annotation_slice_masks(axis, index):
-            overlays.append((ann_mask, QColor(color), 170))
         if self.show_hydraulic.isChecked():
             for domain_id, mask in self._hydraulic_slice_masks(axis, index):
                 overlays.append((mask, QColor(HYDRAULIC_COLORS.get(domain_id,
@@ -3954,8 +4579,6 @@ class WorkbenchWindow(QMainWindow):
                 continue
             mask = np.zeros(mask_shape, dtype=bool)
             mask[dest] = local
-            if self.axis_up.isChecked():
-                mask = np.flipud(mask)
             out.append((domain_id, mask))
         return out
 
@@ -3984,58 +4607,7 @@ class WorkbenchWindow(QMainWindow):
                 return None
             mask = np.zeros((nz, ny), dtype=bool)
             mask[z0:z0 + local.shape[0], y0:y0 + local.shape[1]] = local[:, :, xx]
-        return np.flipud(mask) if self.axis_up.isChecked() else mask
-
-    def _annotation_slice_masks(self, axis: str, index: int):
-        if self.project is None or self.volume is None:
-            return []
-        path = self.project.annotations_file
-        try:
-            stat = os.stat(path)
-            stamp = (id(self.project), path, stat.st_mtime_ns, stat.st_size)
-        except OSError:
-            stamp = (id(self.project), path, None, None)
-        cache = getattr(self, "_annotation_display_cache", None)
-        if cache is not None and cache[0] == stamp:
-            materialized = cache[1]
-        else:
-            try:
-                # RF regions can contain millions of voxels; they are training
-                # samples, not per-slice display masks.  Only sparse strokes
-                # are materialized for the viewer.
-                materialized = self.project.annotation_store().materialized(
-                    include_regions=False)
-            except Exception:  # noqa: BLE001
-                return []
-            self._annotation_display_cache = (stamp, materialized)
-        nz, ny, nx = self.volume.shape
-        if axis == "z":
-            shape, pos = (ny, nx), lambda c: (nz, ny, nx)
-        elif axis == "y":
-            shape, pos = (nz, nx), lambda c: (nz, ny, nx)
-        else:
-            shape, pos = (nz, ny), lambda c: (nz, ny, nx)
-        by_label: Dict[str, np.ndarray] = {}
-        for (z, y, x), val in materialized.items():
-            if axis == "z" and z == index:
-                row, col = y, x
-            elif axis == "y" and y == index:
-                row, col = z, x
-            elif axis == "x" and x == index:
-                row, col = z, y
-            else:
-                continue
-            mask = by_label.setdefault(
-                val["label"], np.zeros(shape, dtype=bool))
-            mask[row, col] = True
-        if getattr(self, "axis_up", None) is not None and self.axis_up.isChecked():
-            for mask in by_label.values():
-                mask[:] = np.flipud(mask)
-        out = []
-        for label, mask in by_label.items():
-            color = self._annotation_colors.get(label, "#a6acaf")
-            out.append((label, color, mask))
-        return out
+        return mask
 
     def refresh_views(self) -> None:
         for axis in ("z", "y", "x"):
@@ -4155,7 +4727,7 @@ class WorkbenchWindow(QMainWindow):
             return
         try:
             index = int(self.sliders[axis].value())
-            x, y, z = self._annotation_global_coord(axis, index, payload)
+            x, y, z = self._payload_global_coord(axis, index, payload)
             value = float(self.volume.read(z, z + 1, y, y + 1, x, x + 1)[0, 0, 0])
         except Exception as exc:  # noqa: BLE001
             self.statusBar().showMessage("Probe failed: %s: %s"
@@ -4216,13 +4788,6 @@ class WorkbenchWindow(QMainWindow):
         if hasattr(self, "probe_label"):
             self.probe_label.setText(
                 message or "Marker cleared. Select Probe and click a slice.")
-
-    def _on_axis_up_changed(self, *args) -> None:
-        # The probe marker is stored in display coordinates; flipping the
-        # vertical axis would otherwise leave it on the wrong voxel.
-        if hasattr(self, "probe_label"):
-            self._clear_probe()
-        self.refresh_views()
 
     # -------------------------------------------------------- histogram
     def _active_thresholds_from_model(self) -> List[float]:
@@ -4372,40 +4937,6 @@ class WorkbenchWindow(QMainWindow):
             "%d class / %d thresholds applied; ROI bodyforms total = %d" %
             (len(cuts) + 1, len(cuts), counts["total"]), 8000)
 
-    def train_ase(self) -> None:
-        if self.project is None:
-            QMessageBox.information(self, "3D-ASE", "Please open the item first.")
-            return
-        try:
-            store = self.project.annotation_store()
-            if store.active_voxel_count() < 2 or len(store.labels()) < 2:
-                QMessageBox.information(
-                    self, "3D-ASE", "Not enough. First, mark at least two categories with a ”screw brush”.")
-                return
-            dialog = ASEDialog("train", self)
-            if dialog.exec() != ASEDialog.Accepted:
-                return
-            cfg = dialog.build()
-            from ..ase.pipeline import train_from_annotations
-            QApplication.setOverrideCursor(Qt.WaitCursor)
-            try:
-                result = train_from_annotations(self.project.volume(), store, cfg)
-                published = self.project.model_library().publish(
-                    result["model"], config=cfg.to_dict(), metrics=result["metrics"])
-                self.project.save()
-            finally:
-                QApplication.restoreOverrideCursor()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "3D-ASE training failed", "%s: %s"
-                                 % (type(exc).__name__, exc))
-            return
-        QMessageBox.information(
-            self, "3D-ASE training completed",
-            "active Models: %s \n Specimulation: %d \n Spatial division: %s \n Validation indicators: %s \n \n"
-            "The category is still an algorithm candidate; the model only retains active + the previous version of checkpoint."
-            % (published["active_model_id"], result["samples"],
-               result["split_counts"], result["metrics"].get("val", {})))
-
     def predict_ase(self) -> None:
         if self.project is None:
             QMessageBox.information(self, "3D-ASE", "Please open the item first.")
@@ -4445,33 +4976,6 @@ class WorkbenchWindow(QMainWindow):
                summary["manifest"]["uncertainty_file"],
                summary["plan"]["chunk_count"]))
 
-    def query_ase(self) -> None:
-        if self.project is None:
-            QMessageBox.information(self, "3D-ASE", "Please open the item first.")
-            return
-        default = getattr(self, "last_ase_prediction", {}).get("out_dir")
-        path = QFileDialog.getExistingDirectory(
-            self, "Select a 3D-ASE prediction directory at a time", default or self.project.ase_runs_dir)
-        if not path:
-            return
-        try:
-            from ..ase.pipeline import active_learning_query
-            query = active_learning_query(path, max_queries=64, min_distance_zyx=8)
-            out = os.path.join(self.project.ase_runs_dir,
-                               "query_%s.json" % datetime.now().strftime("%Y%m%d_%H%M%S"))
-            with open(out, "x", encoding="utf-8") as handle:
-                json.dump(query, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Active learning query failed", "%s: %s"
-                                 % (type(exc).__name__, exc))
-            return
-        QMessageBox.information(
-            self, "Active learning queries",
-            "Generated %d high uncertainty candidate point: \n %s \n \n"
-            "These points have not yet been indicated; please confirm manually before joining the training."
-            % (query["query_count"], out))
-
     def show_ase_status(self) -> None:
         from ..ase.gpu import cupy_status
         gpu = cupy_status()
@@ -4480,25 +4984,20 @@ class WorkbenchWindow(QMainWindow):
                                                                      indent=2))
             return
         try:
-            store = self.project.annotation_store()
-            lib = self.project.model_library()
-            active = lib.active()
+            active = self.project.model_library().active()
         except Exception as exc:  # noqa: BLE001
             active = {"error": str(exc)}
-            store = None
         QMessageBox.information(
             self, "3D-ASE Status",
             "CUDA ： %s \n GPU： %s （ device = %s ， policy = %s ） \n Visibility: %.2f / %.2f GiB\n"
-            "Number of institutions: %s \n brushes: %s \n Class count: %s \n action model: %s"
+            "action model: %s"
             % (gpu.get("available"),
                gpu.get("name") or gpu.get("error"),
                gpu.get("device", "?"),
                gpu.get("selection", "unknown"),
                float(gpu.get("free_bytes", 0)) / 2**30,
                float(gpu.get("total_bytes", 0)) / 2**30,
-               store.active_voxel_count() if store else "?",
-               len(store.strokes) if store else "?",
-               store.counts() if store else "?", active))
+               active))
 
     def show_gpu_status(self) -> None:
         from ..core import gpu_compute
@@ -4824,8 +5323,11 @@ class WorkbenchWindow(QMainWindow):
         self.refresh_views()
 
     def show_3d_preview(self) -> None:
-        self.tabs.setCurrentIndex(self.preview_tab_index)
-        self.refresh_3d(force=True)
+        target = getattr(self, "preview_tab_index", -1)
+        if self.tabs.currentIndex() != target:
+            self.tabs.setCurrentIndex(target)  # _on_tab_changed builds the scene once
+        else:
+            self.refresh_3d(force=True)
         if self.project is not None and self.project.model.phases:
             self.statusBar().showMessage("Switched to 3D preview tab", 6000)
 
@@ -4859,7 +5361,8 @@ class WorkbenchWindow(QMainWindow):
         }
         signature = delivery_core.content_signature(
             project, rois, options=options)["sha256"]
-        existing = delivery_core.find_reusable(HANDOFF_OUT_ROOT, signature, options)
+        out_root = self._delivery_root()
+        existing = delivery_core.find_reusable(out_root, signature, options)
         if existing is not None:
             existing = dict(existing)
             existing["reused"] = True
@@ -4868,10 +5371,10 @@ class WorkbenchWindow(QMainWindow):
                                          % existing["zip_path"], 10000)
             return existing
 
-        os.makedirs(HANDOFF_OUT_ROOT, exist_ok=True)
+        os.makedirs(out_root, exist_ok=True)
         build_root = os.path.join(
-            HANDOFF_OUT_ROOT, "_build_%s_%s" % (signature[:16],
-                                                uuid.uuid4().hex[:8]))
+            out_root, "_build_%s_%s" % (signature[:16],
+                                        uuid.uuid4().hex[:8]))
         os.makedirs(build_root, exist_ok=False)
         package_dir = os.path.join(build_root, "package")
         kept_package = None
@@ -4887,8 +5390,8 @@ class WorkbenchWindow(QMainWindow):
             label = "%s_%s" % (self._safe_label(project.name),
                                self._safe_label("_".join(roi_ids)))
             handoff = builder.build_handoff(
-                package_dir, HANDOFF_OUT_ROOT, label,
-                approved_root=HANDOFF_OUT_ROOT)
+                package_dir, out_root, label,
+                approved_root=out_root)
             if keep_directory:
                 kept_package = os.path.join(handoff["run_dir"], "package")
                 if os.path.exists(kept_package):
@@ -4900,9 +5403,9 @@ class WorkbenchWindow(QMainWindow):
                 options=options, run_dir=handoff["run_dir"],
                 zip_path=handoff["zip_path"], zip_bytes=handoff["zip_bytes"],
                 package_dir=kept_package)
-            items = delivery_core.load_index(HANDOFF_OUT_ROOT)
+            items = delivery_core.load_index(out_root)
             items.append(record)
-            delivery_core.save_index(HANDOFF_OUT_ROOT, items)
+            delivery_core.save_index(out_root, items)
             summary = dict(summary)
             summary["out_dir"] = handoff["run_dir"]
             summary["package_dir"] = kept_package
@@ -5006,7 +5509,7 @@ class WorkbenchWindow(QMainWindow):
     def view_recent_delivery(self) -> None:
         from ..core import delivery as delivery_core
 
-        records = delivery_core.load_index(HANDOFF_OUT_ROOT)
+        records = delivery_core.load_index(self._delivery_root())
         valid = [rec for rec in reversed(records)
                  if delivery_core.validate_record(rec)]
         if not valid:

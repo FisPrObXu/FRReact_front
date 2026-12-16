@@ -4,12 +4,11 @@ import os
 import numpy as np
 import pytest
 
-from frreact_workbench.ase.annotations import Annotation, AnnotationStore, spatial_split
 from frreact_workbench.ase.features import FeatureConfig, extract_features, feature_names
 from frreact_workbench.ase.gpu import cupy_status
 from frreact_workbench.ase.pipeline import (ASEConfig, active_learning_query,
                                            collect_training_samples, plan_ase,
-                                           predict_volume, train_from_annotations)
+                                           predict_volume, train_from_samples)
 from frreact_workbench.core.dataset import DatasetManifest, Volume
 from frreact_workbench.core.roi import ROI, ROISet
 
@@ -32,14 +31,16 @@ def _volume(tmp_path):
     return arr, Volume(manifest)
 
 
-def _annotations(tmp_path, arr):
-    store = AnnotationStore(str(tmp_path / "annotations.jsonl"), arr.shape)
+def _training_data(arr):
+    coords = []
+    labels = []
     for z in (2, 4, 9, 11, 16, 18):
         for y in (6, 15, 23):
             for x in (5, 13, 21):
                 label = "low" if z < 7 else ("mid" if z < 14 else "high")
-                store.add(Annotation(x=x, y=y, z=z, label=label, source="test"))
-    return store
+                coords.append((z, y, x))
+                labels.append(label)
+    return np.asarray(coords, dtype=np.int64), np.asarray(labels, dtype=object)
 
 
 def test_features_have_names_and_cpu_gpu_consistency_if_available():
@@ -65,7 +66,7 @@ def test_physical_sigma_and_halo():
 
 def test_train_predict_and_active_query(tmp_path):
     arr, volume = _volume(tmp_path)
-    store = _annotations(tmp_path, arr)
+    coords, labels = _training_data(arr)
     cfg = ASEConfig(
         feature=FeatureConfig(sigma_voxels=(1, 2), window_voxels=4),
         n_estimators=25, backend="cpu", seed=1,
@@ -73,9 +74,9 @@ def test_train_predict_and_active_query(tmp_path):
         uncertainty_threshold=0.5)
     plan, info = plan_ase(volume, cfg, str(tmp_path))
     assert plan.count > 1
-    samples = collect_training_samples(volume, *store.arrays(), cfg, plan=plan)
-    assert samples["X"].shape[0] == store.arrays()[0].shape[0]
-    result = train_from_annotations(volume, store, cfg)
+    samples = collect_training_samples(volume, coords, labels, cfg, plan=plan)
+    assert samples["X"].shape[0] == coords.shape[0]
+    result = train_from_samples(volume, coords, labels, cfg)
     assert result["model"].feature_names == samples["feature_names"]
     assert "train" in result["metrics"]
     out = tmp_path / "pred"
@@ -93,10 +94,10 @@ def test_train_predict_and_active_query(tmp_path):
 
 def test_parallel_cpu_prediction_is_deterministic(tmp_path):
     arr, volume = _volume(tmp_path)
-    store = _annotations(tmp_path, arr)
+    coords, labels = _training_data(arr)
     cfg = ASEConfig(feature=FeatureConfig(sigma_voxels=(1,)), n_estimators=12,
                     backend="cpu", chunk_zyx=(10, 14, 12), workers=2)
-    result = train_from_annotations(volume, store, cfg)
+    result = train_from_samples(volume, coords, labels, cfg)
     a = tmp_path / "seq"
     b = tmp_path / "par"
     s1 = predict_volume(volume, result["model"], replace_cfg(cfg, workers=1), str(a),
@@ -114,10 +115,10 @@ def replace_cfg(cfg, **kwargs):
 def test_model_library_publish_load_and_checkpoint_cleanup(tmp_path):
     from frreact_workbench.ase.model_store import ModelLibrary
     arr, volume = _volume(tmp_path)
-    store = _annotations(tmp_path, arr)
+    coords, labels = _training_data(arr)
     cfg = ASEConfig(feature=FeatureConfig(sigma_voxels=(1,)), n_estimators=8,
                     backend="cpu", chunk_zyx=(10, 14, 12))
-    result = train_from_annotations(volume, store, cfg)
+    result = train_from_samples(volume, coords, labels, cfg)
     lib = ModelLibrary(str(tmp_path / "project"))
     first = lib.publish(result["model"], config=cfg.to_dict(),
                         metrics=result["metrics"], keep_previous=False)
@@ -136,10 +137,10 @@ def test_model_library_publish_load_and_checkpoint_cleanup(tmp_path):
 
 def test_predict_resume_does_not_duplicate(tmp_path):
     arr, volume = _volume(tmp_path)
-    store = _annotations(tmp_path, arr)
+    coords, labels = _training_data(arr)
     cfg = ASEConfig(feature=FeatureConfig(sigma_voxels=(1,)), n_estimators=10,
                     backend="cpu", chunk_zyx=(10, 14, 12))
-    result = train_from_annotations(volume, store, cfg)
+    result = train_from_samples(volume, coords, labels, cfg)
     out = tmp_path / "pred"
     first = predict_volume(volume, result["model"], cfg, str(out), resume=False)
     before = (first["manifest"]["class_sha256"], first["manifest"]["uncertainty_sha256"])

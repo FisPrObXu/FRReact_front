@@ -1,156 +1,244 @@
 {
-  "schema_version": "1.2-draft",
+  "schema_version": "1.3",
   "bundle_id": "structure_export",
   "package_kind": "structure_data_package",
-  "created_at": "2026-11-08T07:03:01.012809+00:00",
+  "created_at": "2026-12-16T04:33:21.878952+00:00",
+  "created_by": "FRReact_front",
+  "producer_software": "FRReact_front",
+  "producer_software_version": "1.0",
+  "producer_platform": "FRReact",
+  "producer_platform_version": "2.5",
+  "identity": {
+    "sample_id": "55R-1W109-111_z800-960_y800-960_x170-330",
+    "sample_id_source": "dataset_id_fallback",
+    "sample_id_note": "A has no separate sample registration form; sample_id is the extrapolation value,This does not represent the sample number of SEM, the evidence level is sample_id_source.",
+    "dataset_id": "55R-1W109-111_z800-960_y800-960_x170-330",
+    "dataset_id_is_generic_default": false,
+    "project_id": "proj_55r_example2",
+    "project_name": "example2_55R-1W109-111",
+    "roi_id": "roi_55r_crack_rect",
+    "roi_ids": [
+      "roi_55r_crack_rect",
+      "roi_55r_inclusion_ring"
+    ],
+    "source_index": {
+      "bbox_zyx_half_open": [
+        [
+          28,
+          118
+        ],
+        [
+          30,
+          120
+        ],
+        [
+          18,
+          148
+        ]
+      ],
+      "z_convention": "half_open [z_start, z_end)",
+      "origin_convention": "export-local first voxel center (ROI bbox origin)"
+    },
+    "dragonfly_source": {
+      "source_kind": "cropped_file",
+      "guid": "DCA5E23B4CFF4363B97816DD4B098690CxvChannel",
+      "title": "FdkRecon-ushort-500x2300x2200",
+      "source_shape_zyx": [
+        2200,
+        2300,
+        500
+      ],
+      "source_bbox_zyx_half_open": [
+        800,
+        960,
+        800,
+        960,
+        170,
+        330
+      ],
+      "index_mapping": null
+    }
+  },
   "shape_zyx": [
-    128,
-    128,
-    128
+    90,
+    90,
+    130
   ],
   "spacing_m_xyz": [
-    1.15081e-05,
-    1.15081e-05,
-    1.15081e-05
+    9.69913e-06,
+    9.69913e-06,
+    9.69913e-06
   ],
-  "spacing_evidence": "inferred",
+  "spacing_evidence": "measured",
   "arrays": {
     "arrays/roi_gray.uint16.raw": "uint16",
     "arrays/envelope.uint8.raw": "uint8",
     "arrays/roi_mask.uint8.raw": "uint8",
     "arrays/rock_phase_labels.uint8.raw": "uint8",
-    "arrays/pore_candidate.uint8.raw": "uint8"
+    "arrays/pore_candidate.uint8.raw": "uint8",
+    "arrays/hydraulic_domain_labels.uint8.raw": "uint8",
+    "arrays/hydraulic_domain_provenance.uint8.raw": "uint8"
   },
   "array_contract": {
     "arrays/roi_gray.uint16.raw": {
       "dtype": "uint16",
       "unit": "CT intensity (raw)",
-      "sha256": "03ae2157b1a0ecd965c8c3c3e9034e269b22acc2805afad16dcde40767a4737a",
-      "bytes": 4194304
+      "sha256": "9f789f8a86435e2d9192d6f2ff973ea779aa185d6c04139556c194a7dbc4c485",
+      "bytes": 2106000
     },
     "arrays/envelope.uint8.raw": {
       "dtype": "uint8",
       "unit": "1 (inside ROI envelope)",
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8",
-      "bytes": 2097152
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e",
+      "bytes": 1053000
     },
     "arrays/roi_mask.uint8.raw": {
       "dtype": "uint8",
       "unit": "1 (inside ROI)",
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8",
-      "bytes": 2097152
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e",
+      "bytes": 1053000
     },
     "arrays/rock_phase_labels.uint8.raw": {
       "dtype": "uint8",
       "unit": "label_id",
-      "sha256": "744d85f889bc9e11849a0cc331e4069c1b7096a456a45afb9add8a2f1eb8f7de",
-      "bytes": 2097152
+      "sha256": "41ff69fe4d007c90205f793fff26ff0c2e1acc6c79dbb7653104048f6e1d9670",
+      "bytes": 1053000
     },
     "arrays/pore_candidate.uint8.raw": {
       "dtype": "uint8",
       "unit": "1 (pore candidate)",
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68",
-      "bytes": 2097152
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4",
+      "bytes": 1053000
+    },
+    "arrays/hydraulic_domain_labels.uint8.raw": {
+      "dtype": "uint8",
+      "unit": "hydraulic domain id",
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7",
+      "bytes": 1053000
+    },
+    "arrays/hydraulic_domain_provenance.uint8.raw": {
+      "dtype": "uint8",
+      "unit": "provenance code",
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7",
+      "bytes": 1053000
     },
     "geometry.vti": {
       "dtype": null,
       "unit": null,
-      "sha256": "2ce424145c8ba9cbdfc40935409637ce85bc2f404d13f452f99bd411c40c5ac4",
-      "bytes": 29218106
+      "sha256": "fe38024080137b66133d71dcbe3fabfd17a4fd1b979cd7e35e7595a2960263ea",
+      "bytes": 11233145
     }
   },
   "physical_coordinates": {
     "origin_m_xyz": [
-      0.0,
-      0.0,
-      0.0
+      0.001818586875,
+      0.008045428335,
+      0.008026030075000001
     ],
-    "origin_evidence": "unknown",
+    "origin_evidence": "measured",
     "spacing_m_xyz": [
-      1.15081e-05,
-      1.15081e-05,
-      1.15081e-05
+      9.69913e-06,
+      9.69913e-06,
+      9.69913e-06
     ],
-    "spacing_evidence": "inferred",
+    "spacing_evidence": "measured",
     "axis_order": "ZYX"
   },
   "files": [
     {
       "path": "arrays/roi_gray.uint16.raw",
-      "bytes": 4194304,
-      "sha256": "03ae2157b1a0ecd965c8c3c3e9034e269b22acc2805afad16dcde40767a4737a"
+      "bytes": 2106000,
+      "sha256": "9f789f8a86435e2d9192d6f2ff973ea779aa185d6c04139556c194a7dbc4c485"
     },
     {
       "path": "arrays/envelope.uint8.raw",
-      "bytes": 2097152,
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8"
+      "bytes": 1053000,
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e"
     },
     {
       "path": "arrays/roi_mask.uint8.raw",
-      "bytes": 2097152,
-      "sha256": "6d75695d93deb1bf5805617cfba166466cf60dc0a99a8014fa58893f358f33b8"
+      "bytes": 1053000,
+      "sha256": "b750c73a759412c726211b8b84391850123a3b42a02b4d07a0b485116d5bc26e"
     },
     {
       "path": "arrays/rock_phase_labels.uint8.raw",
-      "bytes": 2097152,
-      "sha256": "744d85f889bc9e11849a0cc331e4069c1b7096a456a45afb9add8a2f1eb8f7de"
+      "bytes": 1053000,
+      "sha256": "41ff69fe4d007c90205f793fff26ff0c2e1acc6c79dbb7653104048f6e1d9670"
     },
     {
       "path": "arrays/pore_candidate.uint8.raw",
-      "bytes": 2097152,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68"
+      "bytes": 1053000,
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4"
+    },
+    {
+      "path": "arrays/hydraulic_domain_labels.uint8.raw",
+      "bytes": 1053000,
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7"
+    },
+    {
+      "path": "arrays/hydraulic_domain_provenance.uint8.raw",
+      "bytes": 1053000,
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7"
     },
     {
       "path": "geometry.vti",
-      "bytes": 29218106,
-      "sha256": "2ce424145c8ba9cbdfc40935409637ce85bc2f404d13f452f99bd411c40c5ac4"
+      "bytes": 11233145,
+      "sha256": "fe38024080137b66133d71dcbe3fabfd17a4fd1b979cd7e35e7595a2960263ea"
     },
     {
-      "path": "preview/xy_gray_064.png",
-      "bytes": 18989,
-      "sha256": "175e70c134a12c1d1594329c62409e2be8997a797a9625af85ae10ee23ce96ea"
+      "path": "preview/xy_gray_045.png",
+      "bytes": 13152,
+      "sha256": "421e589cad66860ccd8671b79d10f81cade911041764b41f67a9fcf64e1d672a"
     },
     {
-      "path": "preview/xy_zones_064.png",
-      "bytes": 1553,
-      "sha256": "b6dff6d5f959b610999a27aea1ea6d81dea6fddfc83fadb28f45beb144e91c79"
+      "path": "preview/xy_zones_045.png",
+      "bytes": 820,
+      "sha256": "ba0979d0f4d1d0d157e19e81402c8e4bccefe73bd5b7cb837cf0047d1f6dd257"
     },
     {
       "path": "roi.json",
-      "bytes": 803,
-      "sha256": "7b2d105537b256a008d794e586194f0b446e6615edb1bc7c53d3bfbdc34c105c"
+      "bytes": 9595,
+      "sha256": "0c0f92263964247101ded2268ba6d7edfa279bd168c2998dfd3ece8b7f9b90b9"
     },
     {
       "path": "segmentation.json",
-      "bytes": 49851,
-      "sha256": "88b15dbc15e3d8d34b5bb3168580d89295dd144da8cf39932ee6e1a9badcdea3"
+      "bytes": 41561,
+      "sha256": "6600dcaf934bfc3f5971737bba14291c41898e1ddb7cb7d048cb55fe428ff11b"
+    },
+    {
+      "path": "hydraulic_domain_mapping.json",
+      "bytes": 4757,
+      "sha256": "b8e97d5516516ace075131bf14f9ea36f5ab0cdd644d38edf2e3620a1add9175"
     },
     {
       "path": "evidence.json",
-      "bytes": 1064,
-      "sha256": "6fa030156fd5b7407129366eb3c1cb10ab4ebce4eea2fc5dd48c3c69f871ae4a"
+      "bytes": 1451,
+      "sha256": "88bc4b55320e7824ee6455ca8b98476dc74a83a62908a61dff43ba35c41daa18"
     },
     {
       "path": "migration/flow_assignment.draft.json",
-      "bytes": 3263,
-      "sha256": "32841ae785add8950d262dec3c3005f1e5d7c755872924077d9a50bd7d73d2bc"
+      "bytes": 3351,
+      "sha256": "9d51f7f7647b5e68b75491c2ef38eef45754aac56461182676eee58a8098ee45"
     },
     {
       "path": "metadata.json",
-      "bytes": 5143,
-      "sha256": "beffc940b050f44531a96d0e86c1cad00ad096cdb1b48889a0a3fb47265640ac"
+      "bytes": 8588,
+      "sha256": "cd924996af3433723891ea9766ca543c2cf40b6d6bb27217564b1cc8b6ce6520"
     },
     {
       "path": "connectivity_report.json",
-      "bytes": 3372,
-      "sha256": "f3fc1a20795f0719f034f6290109f0c45cfc721dcb4bc55e48d7f877c33bebde"
+      "bytes": 3208,
+      "sha256": "0ae952c9a1aa71d949c9c5dc2c4efea7a7513e7b51d856f4135926b3bd90f4ff"
     }
   ],
   "flow_parameters_included": false,
   "flow_assignment_status": "migration_draft_only",
+  "hydraulic_domain_mapping": "hydraulic_domain_mapping.json",
+  "hydraulic_domain_status": "mapping_not_provided",
   "pore_status": "candidate_unvalidated",
-  "export_validation": "pending_verification",
+  "export_validation": "verified_by_readback",
   "openlb_import_status": "not_tested_on_A",
+  "status_note": "Export verification checks file and array consistency. Scientific interpretation and downstream import require separate validation.",
   "path_convention": "relative to bundle root; no absolute paths",
-  "interface_note": "This workbench package uses provisional structure handoff fields."
+  "interface_note": "The workbench exports structure data using provisional handoff fields. Align those fields with the agreed downstream data contract."
 }

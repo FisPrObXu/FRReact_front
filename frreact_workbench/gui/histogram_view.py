@@ -108,7 +108,7 @@ class HistogramView(QWidget):
         x, y, w, h = self._plot_rect()
         if self._hist is None or self._hist.total == 0:
             p.setPen(QPen(QColor(170, 170, 170)))
-            p.drawText(self.rect(), Qt.AlignCenter, "No Histogram (please draw ROI first and count)")
+            p.drawText(self.rect(), Qt.AlignCenter, "No histogram (draw an ROI first)")
             return
         # Class background colours and labels.
         boundaries = self._pending or self._active

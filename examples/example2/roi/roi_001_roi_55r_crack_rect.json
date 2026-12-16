@@ -1,0 +1,51 @@
+{
+  "roi_id": "roi_55r_crack_rect",
+  "name": "55R crack band (rectangle)",
+  "shape_kind": "rectangle",
+  "params": {
+    "x0": 18.0,
+    "y0": 30.0,
+    "x1": 78.0,
+    "y1": 100.0
+  },
+  "z_start": 28,
+  "z_end": 84,
+  "color": "#5dade2",
+  "visible": true,
+  "notes": "Rectangular ROI in the lower-left/mid part of the 160^3 55R crop.",
+  "created_at": "2026-12-16T04:33:19.202983+00:00",
+  "plane": "XY",
+  "normal_start": 0,
+  "normal_end": 0,
+  "spacing_m_xyz": [
+    9.69913e-06,
+    9.69913e-06,
+    9.69913e-06
+  ],
+  "origin_m_xyz": [
+    0.0016440025350000001,
+    0.0077544544350000005,
+    0.0077544544350000005
+  ],
+  "direction": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "direction_evidence": "unknown",
+  "spacing_evidence": "measured",
+  "origin_evidence": "measured",
+  "dragonfly_roi_guid": ""
+}

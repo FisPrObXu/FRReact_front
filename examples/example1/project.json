@@ -42,7 +42,6 @@
     }
   ],
   "unsupported_features": [
-    "random_forest_gui_training",
     "regional_minima_partial_volume",
     "unet_segmentation",
     "two_phase_shan_chen",

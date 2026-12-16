@@ -1,7 +1,7 @@
 param(
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "generated"),
-    [string]$PythonBase = "C:\Program Files\Dragonfly\Python_env",
+    [string]$PythonBase = (Join-Path $env:LOCALAPPDATA "Programs\Python\Python310"),
     [string]$Version = "",
     [ValidatePattern("^[0-9a-f]{40}$")][string]$SourceCommit,
     [string]$Stamp = (Get-Date -Format "yyyyMMdd"),

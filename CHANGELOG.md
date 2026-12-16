@@ -2,6 +2,9 @@
 
 ## FRReact_front 1.0
 
+- 3D Preview update (2026-12, same product/display version 1.0, rebuilt with a new build ID): fixed CT grayscale visibility for full samples, exact masked ROIs, Structure partitions and Hydraulic Domains; removed annotation brush/storage/overlay/menu and annotation-based Random Forest training/query controls; kept hydraulic local brush refinement in the Hydraulic Domains page; refreshed docs, PDF guides and GitHub release package.
+- Interactive upgrade (2026-12, same product/display version and AppId; rebuilt Windows x64 installer with a new build ID): responsive window/DPI layout with scrollable side panels and wrapping tool rows; removed vertical flip and added per-view CW/CCW 90° display-only rotation with orientation indicators; rock/hydraulic overlays default off at startup and project open; unified ROI selection with exact-mask 2D outline and selection-only clear; redesigned 3D Preview targeting full sample or selected ROI mask with automatic memory-safe sampling, explicit actual step/shape and crop/camera rules.
+- Rebuilt example2 from a real 55R-1W109-111 160³ crop with a rectangle ROI and a non-rectangular mask ROI (hole + side notch), verified structure and legacy exports; preserved example1 unchanged. Added **File → Open Example**, `--example`, writable user copies, and installer example shortcuts. No external release was published; see `DATA_NOTES.md` for provenance and permission notes.
 - Unified the desktop, CLI, exports, installer, documentation and release version.
 - Integrated slice color maps, voxel probes, linked threshold edits and optional GPU computation.
 - Corrected the plugin installer path and preserved the previous Python entry points.

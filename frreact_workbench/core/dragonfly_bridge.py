@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from ..branding import COMPONENT_VERSION
+from . import app_paths
 
 BRIDGE_SCHEMA = "ctpro.dragonfly.bridge/1"
 ALLOWED_ACTIONS = (
@@ -58,10 +59,13 @@ class BridgeActionError(BridgeError):
 
 
 def default_root() -> str:
-    """Return the file exchange directory inside the checkout."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    root = os.path.abspath(os.path.join(here, os.pardir, os.pardir))
-    return os.path.join(root, "exports", "dragonfly_bridge")
+    """Return the application-owned bridge exchange directory.
+
+    Source runs keep the existing checkout-local exchange for development
+    compatibility; frozen/installed runs use the dedicated app-data exchange
+    that the optional Dragonfly plugin is configured to use as well.
+    """
+    return app_paths.bridge_exchange_root()
 
 
 def host_script_path() -> str:

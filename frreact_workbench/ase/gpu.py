@@ -11,11 +11,11 @@ CUDA device is unavailable, callers must fall back to CPU and record that fact.
 """
 from __future__ import annotations
 
-import glob
 import os
 from typing import Dict, List, Optional
 
 from ..branding import GPU_PREFERRED_NAME_ENVS
+from ..core import app_paths
 
 PREFERRED_GPU_ENV = GPU_PREFERRED_NAME_ENVS[0]
 _CUPY = None
@@ -29,17 +29,7 @@ _SELECTED_NAME: Optional[str] = None
 
 def _local_cuda_dirs() -> List[str]:
     try:
-        import site
-        roots = []
-        for base in [os.path.dirname(os.path.dirname(os.__file__))] + list(site.getsitepackages()):
-            candidate = os.path.join(base, "nvidia")
-            if os.path.isdir(candidate):
-                roots.append(candidate)
-        dirs = set()
-        for root in roots:
-            for path in glob.glob(os.path.join(root, "**", "*.dll"), recursive=True):
-                dirs.add(os.path.dirname(path))
-        return sorted(dirs)
+        return app_paths.cuda_dll_dirs()
     except Exception:  # noqa: BLE001
         return []
 

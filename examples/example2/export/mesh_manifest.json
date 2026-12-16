@@ -1,18 +1,18 @@
 {
   "schema_version": "1.1",
   "bundle_id": "export",
-  "created_at": "2026-11-08T07:02:46.214903+00:00",
+  "created_at": "2026-12-16T04:33:21.043192+00:00",
   "shape_zyx": [
-    128,
-    128,
-    128
+    90,
+    90,
+    130
   ],
   "spacing_m_xyz": [
-    1.15081e-05,
-    1.15081e-05,
-    1.15081e-05
+    9.69913e-06,
+    9.69913e-06,
+    9.69913e-06
   ],
-  "spacing_evidence": "inferred",
+  "spacing_evidence": "measured",
   "arrays": {
     "geometry.vti": [
       "ctpro_pore",
@@ -33,79 +33,79 @@
       "dtype": "uint8",
       "unit": "1 (binary indicator)",
       "components": 1,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68",
-      "bytes": 2097152
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4",
+      "bytes": 1053000
     },
     "rock_phase_labels.raw": {
       "dtype": "uint8",
       "unit": "label_id",
       "components": 1,
-      "sha256": "744d85f889bc9e11849a0cc331e4069c1b7096a456a45afb9add8a2f1eb8f7de",
-      "bytes": 2097152
+      "sha256": "41ff69fe4d007c90205f793fff26ff0c2e1acc6c79dbb7653104048f6e1d9670",
+      "bytes": 1053000
     },
     "flow_model_labels.raw": {
       "dtype": "uint8",
       "unit": "label_id",
       "components": 1,
-      "sha256": "1b3ad840049176d717cd28a0d15a1fe799fd902503f4fe88734fb90c7af2236e",
-      "bytes": 2097152
+      "sha256": "6a9e31472b06b2bbc75aefcffb09ed1768f1b72fa50042c0514b3f1fad03d8ef",
+      "bytes": 1053000
     },
     "porosity_map.raw": {
       "dtype": "float32",
       "unit": "fraction",
       "components": 1,
-      "sha256": "2d20fbe720ad3a6344b8b7fcea447f422c4136e44b24ac73da432e543a8b0807",
-      "bytes": 8388608
+      "sha256": "41bb5c1fdd4f8a61cf5ebc20b3fc6b98d0b43c5efc41eed2a8db5c7d4d917706",
+      "bytes": 4212000
     },
     "permeability_map.raw": {
       "dtype": "float32",
       "unit": "m2",
       "components": 3,
-      "sha256": "a41810f7866febb9b6a274e4290edbbdfc4727583c9dc0f2bb2b1e7affa4739b",
-      "bytes": 25165824
+      "sha256": "02ef898225b32a09e8ac7304611775dd492566e679cf43608f22fb53443eb4f5",
+      "bytes": 12636000
     },
     "evidence_code.raw": {
       "dtype": "uint8",
       "unit": "code",
       "components": 1,
-      "sha256": "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee",
-      "bytes": 2097152
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7",
+      "bytes": 1053000
     },
     "pore_evidence_code.raw": {
       "dtype": "uint8",
       "unit": "code",
       "components": 1,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68",
-      "bytes": 2097152
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4",
+      "bytes": 1053000
     },
     "geometry.vti": {
-      "dtype": "VTK ImageData, single Piece, PointData, ASCII",
+      "dtype": "VTK ImageData, single Piece, PointData, binary",
       "unit": null,
       "components": null,
-      "sha256": "210878f95b410851c7155a31cc2328c268caca98bdc666daed18acaa7f358ea1",
-      "bytes": 51868359
+      "sha256": "b3823df81bf3506cf3180c6c9b15ee4ea98c2a05fb6b394d43a569d1b07a98a5",
+      "bytes": 32293221
     },
     "openlb/geometry.vti": {
-      "dtype": "VTK ImageData, single Piece, PointData, ASCII",
+      "dtype": "VTK ImageData, single Piece, PointData, binary",
       "unit": null,
       "components": null,
-      "sha256": "67c217068f88b557ab2c9f63da4cdc7c271225604c015adb243f00db32b00910",
-      "bytes": 4194713
+      "sha256": "3d03e33042f01040a6e224bff1762e521489d9bda87c6632bba706553170872c",
+      "bytes": 5616440
     }
   },
   "physical_coordinates": {
     "origin_m_xyz": [
-      0.0,
-      0.0,
-      0.0
+      0.0016440025350000001,
+      0.0077544544350000005,
+      0.0077544544350000005
     ],
     "origin_evidence": "unknown_absolute_in_source_volume",
     "spacing_m_xyz": [
-      1.15081e-05,
-      1.15081e-05,
-      1.15081e-05
+      9.69913e-06,
+      9.69913e-06,
+      9.69913e-06
     ],
-    "spacing_evidence": "inferred",
+    "spacing_evidence": "measured",
     "axis_order": "ZYX"
   },
   "pore_status": "candidate_unvalidated",
@@ -113,108 +113,108 @@
   "files": [
     {
       "path": "pore_u8.raw",
-      "bytes": 2097152,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68"
+      "bytes": 1053000,
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4"
     },
     {
       "path": "rock_phase_labels.raw",
-      "bytes": 2097152,
-      "sha256": "744d85f889bc9e11849a0cc331e4069c1b7096a456a45afb9add8a2f1eb8f7de"
+      "bytes": 1053000,
+      "sha256": "41ff69fe4d007c90205f793fff26ff0c2e1acc6c79dbb7653104048f6e1d9670"
     },
     {
       "path": "flow_model_labels.raw",
-      "bytes": 2097152,
-      "sha256": "1b3ad840049176d717cd28a0d15a1fe799fd902503f4fe88734fb90c7af2236e"
+      "bytes": 1053000,
+      "sha256": "6a9e31472b06b2bbc75aefcffb09ed1768f1b72fa50042c0514b3f1fad03d8ef"
     },
     {
       "path": "porosity_map.raw",
-      "bytes": 8388608,
-      "sha256": "2d20fbe720ad3a6344b8b7fcea447f422c4136e44b24ac73da432e543a8b0807"
+      "bytes": 4212000,
+      "sha256": "41bb5c1fdd4f8a61cf5ebc20b3fc6b98d0b43c5efc41eed2a8db5c7d4d917706"
     },
     {
       "path": "permeability_map.raw",
-      "bytes": 25165824,
-      "sha256": "a41810f7866febb9b6a274e4290edbbdfc4727583c9dc0f2bb2b1e7affa4739b"
+      "bytes": 12636000,
+      "sha256": "02ef898225b32a09e8ac7304611775dd492566e679cf43608f22fb53443eb4f5"
     },
     {
       "path": "evidence_code.raw",
-      "bytes": 2097152,
-      "sha256": "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee"
+      "bytes": 1053000,
+      "sha256": "d26f53c6bc5b81e330cc9c65f359f4bd9c2ace8cf03d2140648f00b933c02eb7"
     },
     {
       "path": "pore_evidence_code.raw",
-      "bytes": 2097152,
-      "sha256": "279a6fc83b6b679328011cda3e1473eac8e72eb96087080dc32770f06a2cef68"
+      "bytes": 1053000,
+      "sha256": "7d37c3747649a495638c4bf800cd57b0eaf46b7d0785babffb75ac1331f580c4"
     },
     {
       "path": "geometry.vti",
-      "bytes": 51868359,
-      "sha256": "210878f95b410851c7155a31cc2328c268caca98bdc666daed18acaa7f358ea1"
+      "bytes": 32293221,
+      "sha256": "b3823df81bf3506cf3180c6c9b15ee4ea98c2a05fb6b394d43a569d1b07a98a5"
     },
     {
       "path": "openlb/geometry.vti",
-      "bytes": 4194713,
-      "sha256": "67c217068f88b557ab2c9f63da4cdc7c271225604c015adb243f00db32b00910"
+      "bytes": 5616440,
+      "sha256": "3d03e33042f01040a6e224bff1762e521489d9bda87c6632bba706553170872c"
     },
     {
-      "path": "preview/flow_labels_xy_064.png",
-      "bytes": 666,
-      "sha256": "feaeaf50371d4a58ad55e24531703e9168aa70a3d3728f7ad608d32ec53e51d5"
+      "path": "preview/flow_labels_xy_045.png",
+      "bytes": 801,
+      "sha256": "1dd246f614309c2b169d7c22f5b290ceab622315b3cccf258394f1fa1bc1e98e"
     },
     {
-      "path": "preview/rock_phases_xy_064.png",
-      "bytes": 1553,
-      "sha256": "b6dff6d5f959b610999a27aea1ea6d81dea6fddfc83fadb28f45beb144e91c79"
+      "path": "preview/rock_phases_xy_045.png",
+      "bytes": 820,
+      "sha256": "ba0979d0f4d1d0d157e19e81402c8e4bccefe73bd5b7cb837cf0047d1f6dd257"
     },
     {
-      "path": "preview/flow_labels_xz_064.png",
-      "bytes": 691,
-      "sha256": "08e75bf36f845fcf76fa35d979e79ede43ab82dd62854e5b39d23e677c0952a9"
+      "path": "preview/flow_labels_xz_045.png",
+      "bytes": 543,
+      "sha256": "77521ad33deaff1fc8a53b823247af44bbb86701d7a63369c51bee1a4c623b6f"
     },
     {
-      "path": "preview/rock_phases_xz_064.png",
-      "bytes": 1338,
-      "sha256": "3321b89759170771669b3778399a9b91c588a973221da674399e430551d698e6"
+      "path": "preview/rock_phases_xz_045.png",
+      "bytes": 554,
+      "sha256": "a013ce71fca83c0e8d70c8b8806209d406155f5d41e16f343b8b472387ab9958"
     },
     {
-      "path": "preview/flow_labels_yz_064.png",
-      "bytes": 575,
-      "sha256": "bd87982546d9a72fb2aff2f762934fe3661d357333611c7f2a53c412040429e4"
+      "path": "preview/flow_labels_yz_065.png",
+      "bytes": 201,
+      "sha256": "28f55b7e178b60ef27af7f4c89db7336c77e5473365c8972157cd7929ea9ea42"
     },
     {
-      "path": "preview/rock_phases_yz_064.png",
-      "bytes": 1677,
-      "sha256": "ce75971b841aa39ab751fab9c6a6e45d9ce7a375d7afec53b51d73d3174205d8"
+      "path": "preview/rock_phases_yz_065.png",
+      "bytes": 201,
+      "sha256": "28f55b7e178b60ef27af7f4c89db7336c77e5473365c8972157cd7929ea9ea42"
     },
     {
       "path": "roi.json",
-      "bytes": 607,
-      "sha256": "19b931d36611a914bab73f30826fb0f41427a106aef54ce8ef179167d3abca50"
+      "bytes": 9426,
+      "sha256": "c823026880081f8d469f830bda8a0afeefae2fc9b9f0007082b44e8c8982c4ff"
     },
     {
       "path": "segmentation.json",
-      "bytes": 172154,
-      "sha256": "e85b97b99fc5db2ad68904d8db686ffbe406b83aca425269939f15007b8190c3"
+      "bytes": 159596,
+      "sha256": "9c27546aa0b9484dccbda2a51ca1ba79ce70f75af5ea60ed14e82ebcd2647435"
     },
     {
       "path": "flow_assignment.json",
-      "bytes": 2840,
-      "sha256": "39b1f982d720cc692193044af3a9581a0960242581207da99dbb3734d501d405"
+      "bytes": 2694,
+      "sha256": "904a4ab6ac703a7a6f9276e672bcef8e01fa8f9137079524cd7ccaf8f8300f82"
     },
     {
       "path": "uncertainty.json",
-      "bytes": 503,
-      "sha256": "05648f4f72b0cc2f5ce577a604e624e0e46eac3f18dfe29a68e4c70e3a0e122e"
+      "bytes": 525,
+      "sha256": "087b0f80291adc9b14094801f7626ff109b053743a73187ef89c6b445eb81f90"
     },
     {
       "path": "connectivity_report.json",
-      "bytes": 3595,
-      "sha256": "8fb03efb5ad87d2f492dcaed4033cf417d9b9237c5522b25715e0dd1231d322d"
+      "bytes": 3395,
+      "sha256": "ae3660c886d659cac4de0324bf9cb875141e281b63fd2fd4ccdbf6816edfa58c"
     },
     {
       "path": "metadata.json",
-      "bytes": 9384,
-      "sha256": "e5e8bf1b65cf31482e0c35fe75cb5be7ff4f4ce5b1c7924153a7cf24545e628a"
+      "bytes": 9307,
+      "sha256": "0eea144fd658d5ccd69741a2b145edde867fbd938ea4a0aadee3a4a1d0c941fa"
     }
   ],
   "probes": [],

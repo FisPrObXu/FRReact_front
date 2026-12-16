@@ -1,0 +1,17 @@
+{
+  "roi_id": "roi_55r_inclusion_ring",
+  "shape_kind": "mask",
+  "bbox_xy_half_open": [
+    84,
+    40,
+    148,
+    120
+  ],
+  "z_half_open": [
+    56,
+    118
+  ],
+  "plane_pixels": 2443,
+  "runs": 97,
+  "note": "Non-rectangular mask geometry summary for documentation/acceptance."
+}

@@ -597,7 +597,7 @@ class ROISet:
         """Discard ROI undo/redo after a coordinated lifecycle operation.
 
         Restoring a deleted ROI through the standalone ROI undo stack would
-        bypass hydraulic/annotation cleanup and resurrect stale dependencies.
+        bypass hydraulic cleanup and resurrect stale dependencies.
         """
         self._undo.clear()
         self._redo.clear()

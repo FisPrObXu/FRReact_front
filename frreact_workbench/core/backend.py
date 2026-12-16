@@ -320,7 +320,7 @@ def probe(install_dir: Optional[str] = None,
         evidence = "process_running_without_bridge_handshake"
     elif import_ok:
         kind = "api_import_ok_no_session"
-        label = "Dragonfly API importable (no session created)"
+        label = "Dragonfly API importable (No Session Created)"
         evidence = "official_env_import_ok_no_session"
     elif present:
         kind = "api_import_failed"

@@ -19,20 +19,24 @@ Run commands from the repository root with the environment set up in the [quick 
 ![Run the regression suite](assets/steps/pytest.svg)
 
 
-The tests cover raw and linked volumes, region geometry, annotation, hydraulic mapping, bridge behavior, and package verification. The suite uses an offscreen Qt platform by default. Live Dragonfly validation requires a separate Dragonfly installation and the relevant data.
+The tests cover raw and linked volumes, region geometry, 2D/3D interaction, hydraulic mapping, bridge behavior, and package verification. The suite uses an offscreen Qt platform by default. Live Dragonfly validation requires a separate Dragonfly installation and the relevant data.
 
 | Area | Location |
 | --- | --- |
 | Desktop window, dialogs, and viewers | [`frreact_workbench/gui/`](../frreact_workbench/gui) |
 | Volume, ROI, hydraulic, and export logic | [`frreact_workbench/core/`](../frreact_workbench/core) |
-| Interactive segmentation | [`frreact_workbench/ase/`](../frreact_workbench/ase) |
+| Feature extraction and prediction | [`frreact_workbench/ase/`](../frreact_workbench/ase) |
 | Dragonfly plugin and host | [`frreact_workbench/dragonfly/`](../frreact_workbench/dragonfly) |
 | Validation scripts | [`scripts/`](../scripts) |
 | Regression tests | [`tests/`](../tests) |
 
-Use `ase-train`, `ase-predict`, `ase-query`, and `ase-status` to train, predict, select uncertain locations, and inspect the current model. Use `export-structure` for the normal structure export and `export-structure-stream` for the resumable path. Each subcommand has its own `--help`.
+Use `ase-predict`, `ase-query`, and `ase-status` with an existing active model to predict classes/uncertainty, export uncertain candidate locations, and inspect the model library. Generic API `frreact_workbench.ase.pipeline.train_from_samples` trains from explicit coordinate/label arrays. Use `export-structure` for the normal structure export and `export-structure-stream` for the resumable path. Each subcommand has its own `--help`.
 
 ## Build a release
+
+Maintain the project on `main`. Keep the [Releases page](https://github.com/FisPrObXu/FRReact_front/releases) focused on the current Windows installer and matching source ZIP. Verify both downloads before retiring an older package. Keep older tags in Git for traceability.
+
+The Windows installer requires additional packaging files from the build environment. The command below builds the source ZIP.
 
 The component version comes from `frreact_workbench/_version.py`. From a clean checkout, run the following commands in PowerShell. The build includes the checked-in guides and both examples. To refresh the PDF guides after editing the Markdown, use `python -B scripts/render_frreact_docs.py` with Microsoft Edge before committing the documentation.
 

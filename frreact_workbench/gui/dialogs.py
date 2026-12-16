@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
                                QAbstractItemView, QVBoxLayout, QWidget)
 
+from ..core import app_paths
 from ..core.dataset import DatasetManifest, EVIDENCE_LEVELS
 from ..core.flow import (CONFIDENCE_LEVELS, EVIDENCE_LEVELS as K_EVIDENCE,
                          FLOW_MODELS, FlowAssignment, FlowRegion, Permeability)
@@ -26,10 +27,12 @@ from .preview3d import Preview3DWidget
 class NewProjectDialog(QDialog):
     """Parent directory + project name; the application creates the subfolder."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, default_parent: Optional[str] = None):
         super().__init__(parent)
         self.setWindowTitle("New Project (CT RAW)")
         self.resize(680, 580)
+        self._default_parent = os.path.abspath(
+            default_parent or app_paths.default_project_parent())
         form = QFormLayout()
         self.name_edit = QLineEdit("new_project")
         self.raw_edit = QLineEdit()
@@ -58,7 +61,7 @@ class NewProjectDialog(QDialog):
         self.evidence_combo = QComboBox()
         self.evidence_combo.addItems(list(EVIDENCE_LEVELS))
         self.evidence_combo.setCurrentText("inferred")
-        self.parent_edit = QLineEdit(os.path.abspath(os.getcwd()))
+        self.parent_edit = QLineEdit(self._default_parent)
         browse_dir = QPushButton("Browse...")
         browse_dir.clicked.connect(self._browse_dir)
         parent_row = QWidget()
@@ -163,10 +166,12 @@ class DragonflyImportDialog(QDialog):
     subset has been exported, copied and hash-verified.
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, default_parent: Optional[str] = None):
         super().__init__(parent)
         self.setWindowTitle("From Dragonfly Import Channel (Flow / Link)")
         self.resize(1040, 720)
+        self._default_parent = os.path.abspath(
+            default_parent or app_paths.default_project_parent())
         self.channels: List[Dict] = []
         self.roi_info: Optional[Dict] = None
         self._client = None
@@ -234,7 +239,7 @@ class DragonflyImportDialog(QDialog):
             "Limit only a single bridge transfer block and not the entire Channel size; AUTO is determined by the memory budget.")
         self.chunk_combo.currentIndexChanged.connect(self._update_bbox)
         self.name_edit = QLineEdit("dragonfly_import")
-        self.parent_edit = QLineEdit(os.path.abspath(os.getcwd()))
+        self.parent_edit = QLineEdit(self._default_parent)
         browse_dir = QPushButton("Browse...")
         browse_dir.clicked.connect(self._browse_dir)
         parent_row = QWidget()
@@ -493,21 +498,18 @@ class DragonflyImportDialog(QDialog):
 
 
 class ASEDialog(QDialog):
-    """Small configuration dialog for the 3D-ASE training/prediction actions."""
+    """Small configuration dialog for the 3D-ASE prediction action."""
 
-    def __init__(self, mode: str = "train", parent=None):
+    def __init__(self, mode: str = "predict", parent=None):
         super().__init__(parent)
         self.mode = mode
-        self.setWindowTitle("3D-ASE training settings" if mode == "train" else "3D-ASE projection settings")
-        self.resize(560, 320)
+        self.setWindowTitle("3D-ASE prediction settings")
+        self.resize(560, 280)
         form = QFormLayout()
         self.backend = QComboBox()
         self.backend.addItems(["auto", "cpu", "gpu"])
         self.sigmas = QLineEdit("1,2,4")
         self.sigmas.setToolTip("Body scale; not a physical scale. Use CLI/API to configure sigma_m if you want a physical scale.")
-        self.trees = QSpinBox()
-        self.trees.setRange(10, 2000)
-        self.trees.setValue(100)
         self.workers = QSpinBox()
         self.workers.setRange(1, 64)
         self.workers.setValue(1)
@@ -517,13 +519,12 @@ class ASEDialog(QDialog):
         self.hessian = QCheckBox("Include Hessian feature (largely cost of GPU in visible storage)")
         form.addRow("Calculating Backend", self.backend)
         form.addRow("Multiscale (physical)", self.sigmas)
-        form.addRow("Number of random forest trees", self.trees)
         form.addRow("CPU worker Number", self.workers)
         form.addRow("Block Size", self.chunk)
         form.addRow("", self.hessian)
         note = QLabel(
             "The 3D-ASE category is an algorithm candidate and is not a mineral-specific designation; uncertainty is shown in the RF entropy."
-            "The training/predictment will only be used for the models subdirectories and ase_runs subdirectories and will not create new projects per round.")
+            "Prediction writes only under the project ase_runs directory and does not create new projects per round.")
         note.setWordWrap(True)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -551,7 +552,7 @@ class ASEDialog(QDialog):
                 raise ValueError("It has to be three sizes.")
         return ASEConfig(feature=FeatureConfig(sigma_voxels=sigmas,
                                                include_hessian=self.hessian.isChecked()),
-                         n_estimators=int(self.trees.value()),
+                         n_estimators=100,
                          backend=self.backend.currentText(), chunk_zyx=chunk,
                          workers=int(self.workers.value()))
 

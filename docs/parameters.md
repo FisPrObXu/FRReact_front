@@ -16,9 +16,12 @@
 | Analysis ROI | Up to 64 million voxels | This is separate from whole-channel import. |
 | Slice LUT | Grayscale | Changes the displayed colors without changing voxel values. |
 | Compute backend | `auto`, `cpu` or `gpu` | Auto uses the CPU when CUDA is unavailable. A forced GPU operation reports failure if it cannot run. |
-| 3D display step | 2, range 1–16 | Affects preview resolution. |
-| 3D display opacity | 35%, range 5–100% | Affects volume rendering. |
-| 3D preview limit | 60 million voxels | Reduce the displayed region or raise the preview step if necessary. |
+| 2D view rotation | CW / CCW 90° per page | Display-only quarter turns; indicator shows axis directions. Coordinates remain original voxel indices. |
+| ROI selection target | None = full sample; clicked/selected ROI = ROI target | Drives the 2D exact-mask outline and 3D Preview target. Selection clearing is not deletion. |
+| Rock/hydraulic overlays | Off at startup and on every project open | Session-only display toggles; never persisted as on. |
+| 3D display step | 1, range 1–64 | Minimum preview stride. The actual step is increased automatically when needed to fit the preview budget; the status line reports both. |
+| 3D display opacity | 35%, range 5–100% | Affects CT grayscale volume rendering; structure/hydraulic modes keep a visible grey base. |
+| 3D preview budget | Memory-derived, capped at 12 million displayed voxels | Automatic sampling preserves proportions and endpoints; preview-only. Quantitative analysis/export are unaffected. |
 
 ## Segmentation and export
 

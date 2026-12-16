@@ -2,7 +2,11 @@
 rem Install the FRReact Native Bridge user plugin into the local Dragonfly profile.
 setlocal
 set "ROOT=%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\install_frreact_plugin.ps1" %*
+if exist "%ROOT%_internal\frreact_workbench\__init__.py" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\install_frreact_plugin.ps1" -PackageRoot "%ROOT%." -BridgeRoot "%LOCALAPPDATA%\FRReact\FRReact_front\bridge\dragonfly_bridge" %*
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\install_frreact_plugin.ps1" -PackageRoot "%ROOT%." %*
+)
 set "CODE=%ERRORLEVEL%"
 echo.
 if not "%CODE%"=="0" (

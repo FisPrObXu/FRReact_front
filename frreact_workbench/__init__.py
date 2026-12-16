@@ -3,24 +3,30 @@ from __future__ import annotations
 
 import os
 
+from .core import app_paths
+
 
 def _sanitize_cuda_path() -> None:
     """Point CUDA_PATH at the packaged CUDA runtime when needed.
 
     Dragonfly installs can leave ``CUDA_PATH`` pointing at a directory without
     ``bin\\cudart64_12.dll``.  CuPy then fails in ``os.add_dll_directory`` even
-    though the nvidia-cuda-runtime wheel provides a working runtime.  Prefer
-    the local ``runtime\\cuda`` shim; leave a valid external toolkit untouched.
+    though the bundled nvidia runtime provides a working runtime.  Prefer the
+    bundled runtime; leave a valid external toolkit untouched.
     """
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    local = os.path.join(root, "runtime", "cuda")
-    local_dll = os.path.join(local, "bin", "cudart64_12.dll")
     value = os.environ.get("CUDA_PATH")
     valid = bool(value and os.path.isfile(
         os.path.join(value, "bin", "cudart64_12.dll")))
-    if os.path.isfile(local_dll) and not valid:
-        os.environ["CUDA_PATH"] = local
-    elif value and not valid:
+    if valid:
+        return
+    for directory in app_paths.cuda_dll_dirs():
+        if os.path.isfile(os.path.join(directory, "cudart64_12.dll")):
+            if os.path.basename(directory).lower() == "bin":
+                os.environ["CUDA_PATH"] = os.path.dirname(directory)
+            else:
+                os.environ["CUDA_PATH"] = directory
+            return
+    if value:
         os.environ.pop("CUDA_PATH", None)
 
 

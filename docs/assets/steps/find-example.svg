@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="164" viewBox="0 0 1080 164" role="img" aria-labelledby="title description">
   <title id="title">Locate the included examples</title>
-  <desc id="description">Open the release folder. Find the examples directory. example1. project.json + dataset manifest. example2. CT crop and structure export. Both project folders include their own volume and saved ROI.</desc>
+  <desc id="description">Open File &gt; Open Example or the bundled examples folder. example1 is the preserved 128-cube CT crop; example2 is the rebuilt 55R 160-cube crop with two ROIs, structure export and legacy export. Open Example copies each project to a writable user folder.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #162c3a }
     .heading { font-size: 19px; font-weight: 650 }
