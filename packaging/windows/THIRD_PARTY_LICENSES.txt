@@ -1,0 +1,23 @@
+FRReact_front 1.0 — Third-party components and license references
+================================================================
+
+FRReact_front is an application assembled with open-source libraries.  The
+original copyright notices and license texts of those libraries remain in
+force; they are not claimed as original FRReact algorithms.  The build output
+also includes a `licenses/` directory with the license files copied from the
+installed distributions and a machine-readable `THIRD_PARTY_COMPONENTS.json`.
+
+Principal runtime components (versions are pinned in requirements.lock.txt):
+- Python 3.10.11 — Python Software Foundation License
+- NumPy, SciPy, scikit-image, scikit-learn, joblib, threadpoolctl — BSD-style licenses
+- PySide6 / Qt for Python (Qt 6) — LGPLv3 / commercial; see Qt and PySide6 notices
+- VTK, PyVista, PyVistaQt — BSD-style / MIT-style licenses
+- CuPy, nvidia-cuda-runtime-cu12, nvidia-cuda-nvrtc-cu12 — MIT / NVIDIA license terms
+- zarr, numcodecs, tifffile, ImageIO, Pillow, matplotlib — BSD / MIT / Apache / PSF-style licenses
+- psutil, pynvml, requests, platformdirs, packaging — BSD / MIT / Apache-style licenses
+
+Optional Dragonfly integration uses only the FRReact Native Bridge files in
+this package.  Dragonfly itself, its ORS/PyQt6 runtime and its license are not
+bundled, installed, or redistributed by this installer.  The optional plugin
+is copied only when the user explicitly chooses to deploy it into an existing
+Dragonfly profile.
