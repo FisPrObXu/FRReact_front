@@ -7,7 +7,7 @@
     "release_tag": "v1.0",
     "release_asset_name": "FRReact_front-v1.0.zip",
     "source_commit": "",
-    "built_at": "2026-12-23T11:57:21.452355+08:00",
+    "built_at": "2026-12-23T17:03:48.760649+08:00",
     "runtime": "excluded",
     "runtime_version": "not-included",
     "included": [
@@ -30,7 +30,7 @@
         "large multiroi_ui_project_* scratch projects"
     ],
     "payload_file_count": 241,
-    "payload_bytes": 2507883,
+    "payload_bytes": 2632386,
     "payload_gib": 0.0,
     "launch": "Start_FRReact.cmd",
     "plugin_install": "Install_FRReact_Plugin.cmd",
