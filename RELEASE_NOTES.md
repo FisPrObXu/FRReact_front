@@ -4,10 +4,11 @@
 
 ## December 23, 2026 rebuild (same product version 1.0, new build ID)
 
+- **RAW import fix and import guide:** the **File → New Project (CT RAW)** file dialog now filters `RAW (*.raw)`, so local `.raw` volumes are listed directly. The quick start now documents every import field, the file size check `file_size_bytes = header_bytes + Z × Y × X × itemsize`, a 55R reconstruction example, and how to import the complete 55R `example2` RAW from its scan metadata. The installer and source ZIP were rebuilt from the updated `main`, and tag `v1.0` now points to the rebuild commit.
 - **Example projects are no longer bundled:** removed the `examples/` folder from the application bundle, installer, source ZIP and repository `main`; removed **File → Open Example**, the example Start-menu shortcuts, `--example`, and the writable user-copy helpers. The built-in `--self-test` now runs on a small deterministic synthetic 64³ project and needs no example data.
 - **Examples distributed separately:** download the three split release assets `FRReact_front-v1.0-examples-part1.zip`, `part2` and `part3` (< 2 GiB each), extract all three into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd` to join and SHA-256-verify `example2\dataset\volume.uint16.raw`. Open an example with **File → Open Project** or `--project`.
   - `example1` preserves the earlier 128³ CT crop with one full-volume rectangle ROI, attenuation-class phases and a legacy exchange export.
-  - `example2` is now the complete `55R-1W109-111` grayscale volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata only: no ROI, rock model, flow assignment or derived exports.
+  - `example2` is the complete `55R-1W109-111` grayscale volume in its original RAW form (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata only: no ROI, rock model, flow assignment or derived exports. You can also import its RAW yourself with **File → New Project (CT RAW)** using the values in the quick start.
 - **55R data authorization:** public distribution of the complete 55R grayscale volume and its scan metadata with FRReact_front v1.0 was authorized by the project owner on 2026-12-23. This supersedes the 2026-12-16 authorization, which covered only a 160³ crop and its derived files. No separate data license is included. See [DATA_NOTES.md](DATA_NOTES.md).
 - Product version remains 1.0; source compatibility, data formats and quantitative exports are unchanged.
 

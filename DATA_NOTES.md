@@ -6,7 +6,7 @@ The installer, source ZIP and application bundle do not include example projects
 - `FRReact_front-v1.0-examples-part2.zip`
 - `FRReact_front-v1.0-examples-part3.zip`
 
-Download all three parts, extract them into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd`. The script joins `example2\dataset\volume.uint16.raw.part1`, `part2` and `part3` into `example2\dataset\volume.uint16.raw` and checks its SHA-256. Open an example with **File → Open Project** or `python -m frreact_workbench --project examples\example1`.
+Download all three parts, extract them into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd`. The script joins `example2\dataset\volume.uint16.raw.part1`, `part2` and `part3` into `example2\dataset\volume.uint16.raw` and checks its SHA-256. After reassembly, example2 is the complete 55R volume in its original RAW form (`examples\example2\dataset\volume.uint16.raw`, 5,060,000,000 bytes) plus its scan metadata (`examples\example2\dataset\dataset_manifest.json`). Open an example with **File → Open Project** or `python -m frreact_workbench --project examples\example1`; to import example2's RAW yourself, use **File → New Project (CT RAW)** with the values listed in [docs/quick-start.md](docs/quick-start.md#download-and-open-an-example-project).
 
 | Item | example1 (preserved) | example2 (complete 55R volume) |
 | --- | --- | --- |

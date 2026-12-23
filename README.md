@@ -10,15 +10,15 @@ This repository contains the Windows desktop interface for FRReact. Use it to in
 
 **[Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe)** · [Source and PDF guides](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) · [Example projects: part 1](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part1.zip) · [part 2](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part2.zip) · [part 3](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part3.zip) · [Release notes](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0)
 
-The **December 23, 2026** rebuild keeps product version 1.0 and improves 3D grayscale rendering and region-of-interest previews. The installer and source ZIP no longer include example projects: the two examples are distributed separately as three split ZIP parts in the release.
+The **December 23, 2026** rebuild keeps product version 1.0, fixes the **File → New Project (CT RAW)** file dialog so `.raw` files are listed, and documents how to import a local RAW volume. It also includes the earlier 3D grayscale rendering and region-of-interest preview improvements. The installer and source ZIP do not include example projects: the two examples are distributed separately as three split ZIP parts in the release.
 
 ### Windows
 
-Run the installer, then choose **File → Open Project** and open an extracted example project or your own project. Python is included. Windows may show an unknown publisher warning because the installer is unsigned. Press **F1** for the manual or follow the [illustrated quick start](docs/quick-start.md).
+Run the installer, then choose **File → Open Project** and open an extracted example project or your own project, or import a local `.raw` volume with **File → New Project (CT RAW)**. Python is included. Windows may show an unknown publisher warning because the installer is unsigned. Press **F1** for the manual or follow the [illustrated quick start](docs/quick-start.md).
 
 ### Run from source
 
-Use the source ZIP above or download the `main` branch. GitHub’s automatic archives for the original `v1.0` tag contain the December 12 build.
+Use the source ZIP above or download the `main` branch. GitHub’s automatic **Source code (zip)** and **(tar.gz)** archives for the `v1.0` tag are generated from the same rebuild commit.
 
 From the repository directory, create a Python 3.10 environment and install the dependencies.
 
@@ -35,7 +35,7 @@ Check the installed version with `python -m frreact_workbench --version` using t
 The installer, source ZIP and application bundle do not contain example data. There is no **Open Example** menu, no `--example` option and no example shortcut. Download all three example parts from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0), extract them into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd` to join and verify `example2\dataset\volume.uint16.raw`.
 
 - **example1** preserves the earlier 128 × 128 × 128 CT crop with one full-volume rectangle ROI, attenuation-class phases and a legacy exchange export.
-- **example2** is the complete `55R-1W109-111` grayscale volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata only. It starts without ROI, segmentation, flow assignment or derived exports.
+- **example2** is the complete `55R-1W109-111` grayscale volume in its original RAW form: after reassembly, `examples\example2\dataset\volume.uint16.raw` is the complete volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata in `dataset_manifest.json`. It starts without ROI, segmentation, flow assignment or derived exports. Besides **File → Open Project**, you can import the RAW yourself with **File → New Project (CT RAW)** using the values listed in the [quick start](docs/quick-start.md#download-and-open-an-example-project).
 
 Open a project with **File → Open Project**, or from source with `python -m frreact_workbench --project examples\example1`. The example projects are never modified by the bundled application. See [DATA_NOTES.md](DATA_NOTES.md) for hashes, split-part details and the example data permissions.
 
@@ -48,6 +48,7 @@ Keep project paths and ROI names short on Windows. Long paths can prevent the st
 | I want to… | Start here |
 | --- | --- |
 | Install the workbench, download the example projects, or import a RAW volume | [Quick start](docs/quick-start.md) |
+| Import a local RAW volume with **New Project (CT RAW)** | [Open your own volume](docs/quick-start.md#open-your-own-volume) |
 | Work with regions of interest, segmentation, and phase labels | [User guide](docs/user-guide.md) |
 | Look up defaults and limits or check a workflow manually | [Parameters](docs/parameters.md) · [Checklist](docs/checklist.md) |
 | Install the plugin or use Dragonfly's native tools | [Dragonfly integration](docs/dragonfly.md) |
