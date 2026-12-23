@@ -30,7 +30,7 @@
         "large multiroi_ui_project_* scratch projects"
     ],
     "payload_file_count": 241,
-    "payload_bytes": 2507875,
+    "payload_bytes": 2507883,
     "payload_gib": 0.0,
     "launch": "Start_FRReact.cmd",
     "plugin_install": "Install_FRReact_Plugin.cmd",
