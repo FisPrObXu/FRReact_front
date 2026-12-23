@@ -1,9 +1,9 @@
 {
-  "build_id": "frreact-front-1.0-win64-20261223-76628b1eb204",
-  "built_at": "2026-12-23T03:57:10.914302+00:00",
+  "build_id": "frreact-front-1.0-win64-20261223-71788566076c",
+  "built_at": "2026-12-23T04:06:42.077059+00:00",
   "source": "working-tree",
   "source_base_commit": "9777e49762ffb0c686b99d673664f33738a12c84",
-  "source_tree_sha256": "76628b1eb204908ed4b1da3030cdc9c49f7b5524d60dddb8fe238b271a15b4a0",
+  "source_tree_sha256": "71788566076c88609d631733c058711a38afc40aecd7e745556ef06686eaa9e9",
   "product_version": "1.0",
   "installer_version": "1.0",
   "target_platform": "Windows x64"
