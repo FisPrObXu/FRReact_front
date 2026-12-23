@@ -1,8 +1,11 @@
-# FRReact_front 1.0
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/frreact-banner-dark.png">
+    <img src="docs/assets/brand/frreact-banner-light.png" alt="FRReact — Fluid–Rock Reactive Transport Simulator (流体—岩石反应输运模拟平台)" width="100%">
+  </picture>
+</p>
 
-**FRReact**  
-**Fluid–Rock Reactive Transport Simulator**  
-**流体—岩石反应输运模拟平台**
+<h1 align="center">FRReact_front 1.0</h1>
 
 This repository contains the Windows desktop interface for FRReact. Use it to inspect micro-CT volumes, define 3D regions of interest, segment attenuation classes, and export voxel-scale structure data for downstream modeling. The FRReact Native Bridge connects the interface to Dragonfly.
 
@@ -10,7 +13,7 @@ This repository contains the Windows desktop interface for FRReact. Use it to in
 
 **[Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe)** · [Source and PDF guides](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) · [Example projects: part 1](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part1.zip) · [part 2](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part2.zip) · [part 3](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part3.zip) · [Release notes](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0)
 
-The **December 23, 2026** rebuild keeps product version 1.0, fixes the **File → New Project (CT RAW)** file dialog so `.raw` files are listed, and documents how to import a local RAW volume. It also includes the earlier 3D grayscale rendering and region-of-interest preview improvements. The installer and source ZIP do not include example projects: the two examples are distributed separately as three split ZIP parts in the release.
+The **December 23, 2026** rebuild keeps product version 1.0, refreshes the application icon and README banner, fixes the **File → New Project (CT RAW)** file dialog so `.raw` files are listed, and documents how to import a local RAW volume. It also includes the earlier 3D grayscale rendering and region-of-interest preview improvements. The installer and source ZIP do not include example projects: the two examples are distributed separately as three split ZIP parts in the release.
 
 ### Windows
 
