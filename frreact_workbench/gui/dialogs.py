@@ -98,7 +98,7 @@ class NewProjectDialog(QDialog):
         self._update_target()
 
     def _browse(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Select RAW File", "", "RAW (*. raw);; all files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Select RAW File", "", "RAW (*.raw);; all files (*)")
         if path:
             self.raw_edit.setText(path)
 
