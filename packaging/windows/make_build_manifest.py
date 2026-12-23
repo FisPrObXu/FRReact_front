@@ -106,7 +106,7 @@ def main() -> int:
             "VTK/PyVista 3D preview",
             "NumPy/SciPy/scikit-image/scikit-learn CPU pipeline",
             "optional CuPy CUDA backend with bundled CUDA runtime/NVRTC",
-            "offline documentation and examples",
+            "offline documentation",
             "optional Dragonfly Native Bridge plugin deployment",
             "per-user install/update/uninstall lifecycle",
         ],

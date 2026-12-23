@@ -34,11 +34,11 @@ Use `ase-predict`, `ase-query`, and `ase-status` with an existing active model t
 
 ## Build a release
 
-Maintain the project on `main`. Keep the [Releases page](https://github.com/FisPrObXu/FRReact_front/releases) focused on the current Windows installer and matching source ZIP. Verify both downloads before retiring an older package. Keep older tags in Git for traceability.
+Maintain the project on `main`. Keep the [Releases page](https://github.com/FisPrObXu/FRReact_front/releases) focused on the current Windows installer, matching source ZIP and the three split example-project assets. Verify downloads before retiring an older package. Keep older tags in Git for traceability.
 
 The Windows installer requires additional packaging files from the build environment. The command below builds the source ZIP.
 
-The component version comes from `frreact_workbench/_version.py`. From a clean checkout, run the following commands in PowerShell. The build includes the checked-in guides and both examples. To refresh the PDF guides after editing the Markdown, use `python -B scripts/render_frreact_docs.py` with Microsoft Edge before committing the documentation.
+The component version comes from `frreact_workbench/_version.py`. From a clean checkout, run the following commands in PowerShell. The build includes the checked-in guides; the optional example projects are distributed separately as release assets (see [DATA_NOTES.md](../DATA_NOTES.md)). To refresh the PDF guides after editing the Markdown, use `python -B scripts/render_frreact_docs.py` with Microsoft Edge before committing the documentation.
 
     .\tools\build_portable_release.ps1 -SkipRuntime -SourceCommit (git rev-parse HEAD)
 

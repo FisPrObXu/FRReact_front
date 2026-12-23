@@ -2,9 +2,6 @@
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 
-# Preserve the original example bytes on all platforms.
-examples/example1/** -text
-examples/example2/** -text
 *.pdf binary
 *.png binary
 *.raw binary

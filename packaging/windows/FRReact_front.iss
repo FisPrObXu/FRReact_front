@@ -64,8 +64,6 @@ Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\FRReact_front"; Filename: "{app}\FRReact_front.exe"; WorkingDir: "{app}"
-Name: "{group}\Open Example 1"; Filename: "{app}\FRReact_front.exe"; Parameters: "--example example1"; WorkingDir: "{app}"
-Name: "{group}\Open Example 2 (55R)"; Filename: "{app}\FRReact_front.exe"; Parameters: "--example example2"; WorkingDir: "{app}"
 Name: "{group}\FRReact_front User Guide"; Filename: "{app}\docs\user-guide.pdf"
 Name: "{group}\Uninstall FRReact_front"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\FRReact_front"; Filename: "{app}\FRReact_front.exe"; WorkingDir: "{app}"; Tasks: desktopicon

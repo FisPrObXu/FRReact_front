@@ -29,7 +29,6 @@ def add_data(src: Path, dest: str) -> None:
 
 # Read-only bundled resources and first-party data.
 add_data(ROOT / "docs", "docs")
-add_data(ROOT / "examples", "examples")
 add_data(ROOT / "frreact_workbench" / "schemas", "frreact_workbench/schemas")
 add_data(ROOT / "frreact_workbench" / "_version.py", "frreact_workbench")
 add_data(ROOT / "frreact_workbench" / "dragonfly" / "frreact_dragonfly_bridge.py",

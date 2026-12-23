@@ -8,13 +8,13 @@ This repository contains the Windows desktop interface for FRReact. Use it to in
 
 ## Download v1.0
 
-**[Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe)** · [Source, examples and PDF guides](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) · [Release notes](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0)
+**[Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe)** · [Source and PDF guides](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) · [Example projects: part 1](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part1.zip) · [part 2](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part2.zip) · [part 3](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part3.zip) · [Release notes](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0)
 
-The **December 16, 2026** update improves grayscale rendering in 3D previews and adds an example with an irregular region of interest. Both downloads include the two sample projects.
+The **December 23, 2026** rebuild keeps product version 1.0 and improves 3D grayscale rendering and region-of-interest previews. The installer and source ZIP no longer include example projects: the two examples are distributed separately as three split ZIP parts in the release.
 
 ### Windows
 
-Run the installer, then choose **File → Open Example → Example 1**. Python is included. Windows may show an unknown publisher warning because the installer is unsigned. Press **F1** for the manual or follow the [illustrated quick start](docs/quick-start.md).
+Run the installer, then choose **File → Open Project** and open an extracted example project or your own project. Python is included. Windows may show an unknown publisher warning because the installer is unsigned. Press **F1** for the manual or follow the [illustrated quick start](docs/quick-start.md).
 
 ### Run from source
 
@@ -25,30 +25,34 @@ From the repository directory, create a Python 3.10 environment and install the 
 ```powershell
 py -3.10 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m frreact_workbench --example example1
+.\.venv\Scripts\python.exe -m frreact_workbench
 ```
 
-Check the installed version with `python -m frreact_workbench --version` using the same environment. The two included projects are different samples:
+Check the installed version with `python -m frreact_workbench --version` using the same environment.
 
-- **example1** preserves the earlier 128 × 128 × 128 CT crop.
-- **example2** is rebuilt from a real 160 × 160 × 160 crop of the `55R-1W109-111` CT volume, with a rectangle ROI and a non-rectangular mask ROI (hole + side notch), plus structure and legacy exports.
+### Example projects (optional download)
 
-Open them from **File → Open Example** (or the Windows Start menu shortcuts), or run `python -m frreact_workbench --example example1` / `--example example2`. The app opens a writable copy under `Documents/FRReact/examples` (override with `FRREACT_FRONT_EXAMPLES_DIR`) and never writes into the bundled/installed resources. See [DATA_NOTES.md](DATA_NOTES.md) for hashes and the example data permissions.
+The installer, source ZIP and application bundle do not contain example data. There is no **Open Example** menu, no `--example` option and no example shortcut. Download all three example parts from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0), extract them into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd` to join and verify `example2\dataset\volume.uint16.raw`.
 
-Keep project paths and ROI names short on Windows. Long paths can prevent the structure ZIP from being written. Export to a new folder to generate a local verification report for [example2](examples/example2/PUBLIC_DATA.md).
+- **example1** preserves the earlier 128 × 128 × 128 CT crop with one full-volume rectangle ROI, attenuation-class phases and a legacy exchange export.
+- **example2** is the complete `55R-1W109-111` grayscale volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata only. It starts without ROI, segmentation, flow assignment or derived exports.
 
-![Find the included example projects](docs/assets/steps/find-example.svg)
+Open a project with **File → Open Project**, or from source with `python -m frreact_workbench --project examples\example1`. The example projects are never modified by the bundled application. See [DATA_NOTES.md](DATA_NOTES.md) for hashes, split-part details and the example data permissions.
+
+Keep project paths and ROI names short on Windows. Long paths can prevent the structure ZIP from being written. Export to a new folder to generate a local verification report.
+
+![Download and reassemble the example projects](docs/assets/steps/find-example.svg)
 
 ## Documentation
 
 | I want to… | Start here |
 | --- | --- |
-| Install the workbench, open an included example, or import a RAW volume | [Quick start](docs/quick-start.md) |
+| Install the workbench, download the example projects, or import a RAW volume | [Quick start](docs/quick-start.md) |
 | Work with regions of interest, segmentation, and phase labels | [User guide](docs/user-guide.md) |
 | Look up defaults and limits or check a workflow manually | [Parameters](docs/parameters.md) · [Checklist](docs/checklist.md) |
 | Install the plugin or use Dragonfly's native tools | [Dragonfly integration](docs/dragonfly.md) |
 | Read a structure package or build a downstream importer | [Structure package format](docs/structure-package.md) |
-| Open the included examples and review the exported arrays | [Example walkthrough](docs/validation.md) |
+| Download the example projects and review the export workflow | [Example walkthrough](docs/validation.md) |
 | Run tests or work on the source | [Development](docs/development.md) |
 
 The [PDF user guide](docs/user-guide.pdf) also opens with **F1**. For offline setup, keep the [PDF quick start](docs/quick-start.pdf) beside the extracted files.

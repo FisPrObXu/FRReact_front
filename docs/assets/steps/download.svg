@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="164" viewBox="0 0 1080 164" role="img" aria-labelledby="title description">
   <title id="title">Open the release asset</title>
-  <desc id="description">GitHub Release. FRReact_front · v1.0. Download the ZIP. FRReact_front-v1.0.zip. Extract all. Use a writable folder. Run commands from the folder that contains README.md.</desc>
+  <desc id="description">GitHub Release. FRReact_front · v1.0. Download the ZIP. FRReact_front-v1.0.zip. Extract all. Use a writable folder. Run commands from the folder that contains README.md. Example projects are separate downloads.</desc>
   <style>
     text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #162c3a }
     .heading { font-size: 19px; font-weight: 650 }
@@ -32,5 +32,5 @@
     <text x="63" y="26" class="name">Extract all</text>
     <text x="63" y="46" class="detail">Use a writable folder</text>
   </g>
-  <text x="18" y="149" class="note">Run commands from the folder that contains README.md.</text>
+  <text x="18" y="149" class="note">Run commands from the folder that contains README.md. The source ZIP excludes example projects.</text>
 </svg>

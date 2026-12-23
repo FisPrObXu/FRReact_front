@@ -4,41 +4,52 @@ import sys
 
 import pytest
 
+from frreact_workbench.core.dataset import Volume
+from frreact_workbench.core.flow import default_regions
+from frreact_workbench.core.pipeline import build_model_from_histogram, roi_histogram
+from frreact_workbench.core.structure_export import export_structure_package
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import handoff_structure_package as hs  # noqa: E402
 
-PACKAGE = os.path.join(ROOT, "examples", "example2", "structure_export")
 
-pytestmark = pytest.mark.skipif(
-    not os.path.isfile(os.path.join(PACKAGE, "manifest.json")),
-    reason="Example structure package does not exist")
+@pytest.fixture()
+def package(demo_project, synthetic_volume, tmp_path):
+    volume = Volume(synthetic_volume["manifest"])
+    hist = roi_histogram(volume, demo_project.rois, bins=64)
+    model, _ = build_model_from_histogram(hist, classes=3)
+    demo_project.model = model
+    demo_project.flow = default_regions(model, source="manual")
+    demo_project.save()
+    out = tmp_path / "structure_export"
+    export_structure_package(str(out), demo_project, include_geometry=True)
+    return str(out)
 
 
-@pytest.fixture(scope="module")
-def verified():
-    return hs.verify_package(PACKAGE)
+@pytest.fixture()
+def verified(package):
+    return hs.verify_package(package)
 
 
 def test_package_reverifies_without_errors(verified):
     assert verified["errors"] == []
-    assert verified["source_gray_matches"] is True
     assert verified["checks"]["vti_gray_matches_raw"] is True
     assert verified["checks"]["pore_within_roi"] is True
     assert verified["checks"]["flow_parameters_absent"] is True
 
 
-def test_field_manifest_documents_every_array(verified):
-    doc = hs.build_field_manifest(PACKAGE, verified, "unit_test")
+def test_field_manifest_documents_every_array(package, verified):
+    doc = hs.build_field_manifest(package, verified, "unit_test")
     fields = {f["path"]: f for f in doc["array_fields"]}
     gray = fields["arrays/roi_gray.uint16.raw"]
     assert gray["dtype"] == "uint16"
     assert gray["endianness"] == "little"
     assert gray["axis_order"] == "ZYX" and gray["order"] == "C"
     assert gray["unit"] == "CT intensity (raw)"
-    assert gray["shape_zyx"] == [90, 90, 130]
-    assert gray["bytes"] == 90 * 90 * 130 * 2
+    assert gray["shape_zyx"] == [9, 12, 10]
+    assert gray["bytes"] == 9 * 12 * 10 * 2
     assert len(gray["sha256"]) == 64
     assert gray["required"] is True
 
@@ -56,18 +67,18 @@ def test_field_manifest_documents_every_array(verified):
                                   "hydraulic_domain_provenance"}
 
 
-def test_field_manifest_coordinates_and_optional_files(verified):
-    doc = hs.build_field_manifest(PACKAGE, verified, "unit_test")
-    assert doc["original_volume_index"]["bbox_zyx_half_open"] == [[28, 118],
-                                                                  [30, 120],
-                                                                  [18, 148]]
-    assert len(doc["original_volume_index"]["rois"]) == 2
+def test_field_manifest_coordinates_and_optional_files(package, verified):
+    doc = hs.build_field_manifest(package, verified, "unit_test")
+    assert doc["original_volume_index"]["bbox_zyx_half_open"] == [[1, 10],
+                                                                  [3, 15],
+                                                                  [2, 12]]
+    assert len(doc["original_volume_index"]["rois"]) == 1
     assert {r["shape_kind"] for r in doc["original_volume_index"]["rois"]} == {
-        "rectangle", "mask"}
+        "rectangle"}
     coords = doc["coordinates"]
-    assert coords["spacing_evidence"] == "measured"
-    assert coords["origin_evidence"] == "measured"
-    assert coords["unit_status"] == "measured"
+    assert coords["spacing_evidence"] == "assumed"
+    assert coords["origin_evidence"] == "unknown"
+    assert coords["unit_status"] == "assumed"
     assert doc["pore_candidate"]["status"] == "candidate_only"
     assert doc["pore_candidate"]["rule"] == "lowest_attenuation_class"
     assert "Pbase13881" in doc["pore_candidate"]["provenance_statement"]

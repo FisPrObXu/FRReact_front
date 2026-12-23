@@ -18,8 +18,6 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import write_identity_supplement as ident  # noqa: E402
 
-EXAMPLE = os.path.join(ROOT, "examples", "example2")
-
 
 @pytest.fixture(scope="module")
 def app():
@@ -114,30 +112,30 @@ def test_gui_export_and_package(app, tmp_path, demo_project, synthetic_volume, m
     window.close()
 
 
-@pytest.mark.skipif(not os.path.isfile(os.path.join(EXAMPLE, "project.json")),
-                    reason="Example item does not exist")
-def test_legacy_supplement_links_frozen_package(tmp_path):
-    doc = ident.build_supplement(EXAMPLE, os.path.join(EXAMPLE, "structure_export"))
-    assert "55R" in doc["identity"]["sample_id"]
+def test_supplement_links_synthetic_package(tmp_path, demo_project,
+                                            synthetic_volume):
+    _prepare(demo_project, synthetic_volume)
+    package = tmp_path / "structure_export"
+    export_structure_package(str(package), demo_project)
+    doc = ident.build_supplement(demo_project.root_dir, str(package))
+    assert doc["identity"]["sample_id"] == "synthetic"
     assert doc["identity"]["sample_id_source"] == "dataset_id_fallback"
-    assert doc["identity"]["dataset_id"] == (
-        "55R-1W109-111_z800-960_y800-960_x170-330")
+    assert doc["identity"]["dataset_id"] == "synthetic"
     assert doc["identity"]["dataset_id_is_generic_default"] is False
-    assert doc["identity"]["project_id"].startswith("proj_")
-    assert doc["identity"]["roi_ids"] == ["roi_55r_crack_rect",
-                                           "roi_55r_inclusion_ring"]
-    assert doc["identity"]["source_index"]["bbox_zyx_half_open"] == [[28, 118],
-                                                                     [30, 120],
-                                                                     [18, 148]]
+    assert doc["identity"]["project_id"] == demo_project.project_id
+    assert doc["identity"]["roi_ids"] == [r.roi_id for r in demo_project.rois.rois]
+    assert doc["identity"]["source_index"]["bbox_zyx_half_open"] == [[1, 10],
+                                                                     [3, 15],
+                                                                     [2, 12]]
     embedded = doc["package"]["identity_embedded_in_package"]
     assert isinstance(embedded, dict)
     assert embedded["sample_id"] == doc["identity"]["sample_id"]
     assert embedded["dataset_id"] == doc["identity"]["dataset_id"]
     assert embedded["roi_ids"] == doc["identity"]["roi_ids"]
     assert "same window in the original volume" in doc["association_note"]
-    sys.argv = ["x", "--project", EXAMPLE, "--package",
-                os.path.join(EXAMPLE, "structure_export"),
-                "--out-dir", str(tmp_path)]
-    assert ident.main(sys.argv[1:]) == 0
+    cmd = ["--project", demo_project.root_dir, "--package", str(package),
+           "--out-dir", str(tmp_path)]
+    assert ident.main(cmd) == 0
     out = json.load(open(tmp_path / "IDENTITY_SUPPLEMENT.json", encoding="utf-8"))
+    assert out["identity"]["sample_id"] == "synthetic"
     assert (tmp_path / "IDENTITY_SUPPLEMENT.md").is_file()

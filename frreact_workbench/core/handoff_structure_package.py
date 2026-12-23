@@ -12,7 +12,7 @@ ZIP is NOT a cross-machine transfer; the report always states ``transfer_perform
 Usage::
 
     .venv\\Scripts\\python.exe scripts\\handoff_structure_package.py ^
-        --package examples\\example2\\structure_export
+        --package <project_dir>\\structure_export
 """
 from __future__ import annotations
 
@@ -549,8 +549,8 @@ def build_handoff(package_dir: str, out_root: str, label: str,
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--package", default=os.path.join(
-        ROOT, "examples", "example2", "structure_export"))
+    parser.add_argument("--package", required=True,
+                        help="Structure export package directory")
     parser.add_argument("--out-root", default=APPROVED_ROOT)
     parser.add_argument("--label", default=None)
     parser.add_argument("--zip-name", default=None)

@@ -1,12 +1,12 @@
 # User guide
 
-Start with an open project. The [quick start](quick-start.md) covers installation and the included examples.
+Start with an open project. The [quick start](quick-start.md) covers installation and the optional example projects.
 
 ## Window and interaction basics
 
 - Resize the window freely, including on smaller or high-DPI logical work areas. The left and right panels scroll vertically, control rows wrap automatically, and the central slice/3D area keeps usable drawing space. Use **View → Left Panel / Right Panel** (or **Ctrl+[** / **Ctrl+]**) to hide or restore side panels.
 - Each 2D page has its own **CW** and **CCW** 90° display-only rotation buttons. The slice orientation indicator and caption show the current rotation and axis directions. Rotation changes only what you see: click/draw coordinates, probe values, ROI geometry, and exports stay in original voxel coordinates. Open a project to reset rotations to 0°.
-- **Rock phases**, **Hydraulic domains**, and their 2D overlays always start **off** when the program starts and whenever a project or example is opened. Turn them on only when you want to inspect them; the choice is not persisted.
+- **Rock phases**, **Hydraulic domains**, and their 2D overlays always start **off** when the program starts and whenever a project is opened. Turn them on only when you want to inspect them; the choice is not persisted.
 - **ROI selection is unified with the 2D outline and 3D preview.** Click an ROI row to select it (Ctrl/Shift-click for multiple rows). The active selected ROI gets a yellow 2D boundary outline drawn from its exact mask, including holes and concavities. Blank-area click or **Clear Selection** clears the selection only and never deletes an ROI. **Delete** removes the selected ROI(s).
 - A **newly drawn ROI becomes the selected target**. With no ROI selected, the 2D outline is absent and **3D Preview targets the complete sample**. With a selected ROI, the 2D outline and 3D Preview both target that ROI; the 3D scene is masked to the exact ROI mask and never silently substituted with the full sample.
 

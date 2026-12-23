@@ -1,22 +1,26 @@
 # FRReact_front v1.0
 
-**FRReact** is the **Fluid–Rock Reactive Transport Simulator** (流体—岩石反应输运模拟平台). This release packages its Windows desktop interface, FRReact Native Bridge, illustrated guides, and two ready-to-open example projects.
+**FRReact** is the **Fluid–Rock Reactive Transport Simulator** (流体—岩石反应输运模拟平台). This release packages its Windows desktop interface, FRReact Native Bridge, and illustrated guides. The installer and source ZIP no longer bundle example projects; the two examples are optional separate downloads. The workbench imports as `frreact_workbench`.
 
-- Open [example1](examples/example1/) to browse the preserved 128³ CT crop, inspect the ROI, and review the legacy exchange export.
-- Open [example2](examples/example2/) (real 55R-1W109-111 160³ crop) to review two distinct ROIs—including a non-rectangular mask ROI with a hole/notch—and its verified structure-package plus legacy export.
+## December 23, 2026 rebuild (same product version 1.0, new build ID)
 
-Open examples from **File → Open Example**, the Start menu shortcuts **Open Example 1 / Open Example 2 (55R)**, or `--example example1|example2`; the app opens a writable user copy and never modifies bundled resources. The workbench imports as `frreact_workbench`.
+- **Example projects are no longer bundled:** removed the `examples/` folder from the application bundle, installer, source ZIP and repository `main`; removed **File → Open Example**, the example Start-menu shortcuts, `--example`, and the writable user-copy helpers. The built-in `--self-test` now runs on a small deterministic synthetic 64³ project and needs no example data.
+- **Examples distributed separately:** download the three split release assets `FRReact_front-v1.0-examples-part1.zip`, `part2` and `part3` (< 2 GiB each), extract all three into the same folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd` to join and SHA-256-verify `example2\dataset\volume.uint16.raw`. Open an example with **File → Open Project** or `--project`.
+  - `example1` preserves the earlier 128³ CT crop with one full-volume rectangle ROI, attenuation-class phases and a legacy exchange export.
+  - `example2` is now the complete `55R-1W109-111` grayscale volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with its scan metadata only: no ROI, rock model, flow assignment or derived exports.
+- **55R data authorization:** public distribution of the complete 55R grayscale volume and its scan metadata with FRReact_front v1.0 was authorized by the project owner on 2026-12-23. This supersedes the 2026-12-16 authorization, which covered only a 160³ crop and its derived files. No separate data license is included. See [DATA_NOTES.md](DATA_NOTES.md).
+- Product version remains 1.0; source compatibility, data formats and quantitative exports are unchanged.
 
-## Interactive upgrade (same product version 1.0, new build ID)
+## Interactive and 3D Preview upgrade (included in product version 1.0)
 
 - **3D Preview CT grayscale fix:** full-sample, selected-ROI masked, Structure partitions and Hydraulic Domains modes now render a visible CT grayscale volume. The masked ROI path uses a scalar sentinel/opacity transfer instead of the previous non-rendering RGBA path, preserving exact holes/notches while Structure/Hydraulic draw translucent surfaces over the visible grayscale base.
 - **Annotation features removed:** removed the Annotation Brush UI (class/colour/brush size/2D-3D depth/eraser/provenance/training weight/undo-redo), annotation storage and overlays, **File → Open Annotations**, annotation-based Random Forest training/query actions, and the `ase-train` command. Hydraulic local refinement remains available as a compact brush in the Hydraulic Domains page.
 - Responsive window/DPI behavior: scrollable side panels, wrapping tool rows, adaptive splitter sizing, and panel toggle/restore actions.
 - Removed the old vertical "Axle Up" flip; added per-view **CW/CCW** 90° display-only rotation with orientation indicators and original-coordinate input mapping.
-- Rock-phase/hydraulic overlays are off by default at startup and project/example open.
+- Rock-phase/hydraulic overlays are off by default at startup and project open.
 - Unified ROI selection: exact-mask yellow 2D outline, blank-click/Clear Selection (selection only, never deletion), new ROI auto-selected, selected ROI drives 3D target.
 - 3D Preview redesign: full sample when nothing is selected; selected ROI masked to its exact mask and bbox; memory-safe automatic uniform sampling with actual step/shape shown; crop/camera reset on target switch while same-target refresh keeps camera; empty selected-ROI crop clears the scene instead of substituting full sample.
-- Example2 rebuilt from the real 55R crop; example1 unchanged. See [DATA_NOTES.md](DATA_NOTES.md). Public distribution of this crop and its derived files with FRReact_front v1.0 was authorized by the project owner on 2026-12-16. No separate data license is included.
+- Example project files and presets are supplied separately from the installer; see [DATA_NOTES.md](DATA_NOTES.md).
 - B-side computation, data formats, ROI/export semantics, and quantitative arrays are unchanged.
 
 ## What changed

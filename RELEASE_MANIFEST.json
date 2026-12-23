@@ -7,7 +7,7 @@
     "release_tag": "v1.0",
     "release_asset_name": "FRReact_front-v1.0.zip",
     "source_commit": "",
-    "built_at": "2026-12-16T18:29:29.2841018+08:00",
+    "built_at": "2026-12-23T11:57:21.452355+08:00",
     "runtime": "excluded",
     "runtime_version": "not-included",
     "included": [
@@ -17,7 +17,6 @@
         "scripts",
         "tests",
         "docs",
-        "examples",
         "exports",
         "tools",
         "packaging"
@@ -30,11 +29,11 @@
         ".pytest_cache",
         "large multiroi_ui_project_* scratch projects"
     ],
-    "payload_file_count": 336,
-    "payload_bytes": 214482622,
-    "payload_gib": 0.2,
+    "payload_file_count": 241,
+    "payload_bytes": 2507875,
+    "payload_gib": 0.0,
     "launch": "Start_FRReact.cmd",
     "plugin_install": "Install_FRReact_Plugin.cmd",
     "bridge_exchange": "FRReact_front/exports/dragonfly_bridge",
-    "notes": "Includes the example1 and example2 project volumes. See DATA_NOTES.md. The public package omits the build machine's structure verification report; see examples/example2/PUBLIC_DATA.md."
+    "notes": "Example projects are not bundled in this source ZIP, installer or application build. example1 and the complete-volume example2 are distributed separately as the split release assets FRReact_front-v1.0-examples-part1.zip, FRReact_front-v1.0-examples-part2.zip and FRReact_front-v1.0-examples-part3.zip; see DATA_NOTES.md. The public package omits the build machine structure verification report."
 }

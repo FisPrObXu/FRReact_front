@@ -41,9 +41,6 @@ def _diagnostics(path: str) -> int:
         "bridge_exchange_root": app_paths.bridge_exchange_root(),
         "manual": app_paths.resource_path("docs", "user-guide.pdf"),
         "manual_exists": os.path.isfile(app_paths.resource_path("docs", "user-guide.pdf")),
-        "examples": app_paths.example_names(),
-        "bundled_examples_root": app_paths.bundled_examples_root(),
-        "examples_user_root": app_paths.default_examples_root(),
         "modules": {},
         "build": branding.build_info(),
     }
@@ -85,10 +82,8 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="store_true",
                         help="Print the product version and exit")
     parser.add_argument("--project", help="Project folder containing project.json")
-    parser.add_argument("--example", choices=["example1", "example2"],
-                        help="Open a writable copy of a bundled example project")
     parser.add_argument("--self-test", metavar="OUT_DIR",
-                        help="Run the frozen/core end-to-end acceptance test on a bundled example copy")
+                        help="Run the frozen/core end-to-end acceptance test on a generated synthetic project")
     parser.add_argument("--screenshot", help="Save window screenshot and exit after startup (self-check)")
     parser.add_argument("--diagnostics", help="Write a JSON runtime/path diagnostic and exit")
     parser.add_argument("--init-install", action="store_true",
@@ -106,8 +101,6 @@ def main(argv=None) -> int:
     parser.add_argument("--screenshot-delay", type=int, default=1500,
                         help="Delay before capturing the window in milliseconds")
     args = parser.parse_args(argv)
-    if args.example and args.project:
-        parser.error("--example and --project cannot be combined")
 
     from .core import app_paths
     from .core import app_logging
@@ -162,18 +155,7 @@ def main(argv=None) -> int:
     app.setOrganizationName(PLATFORM_NAME)
     app.setApplicationName(FRONT_NAME)
     app.setApplicationVersion(COMPONENT_VERSION)
-    project = None
-    if args.project:
-        project = Project.load(args.project)
-    elif args.example:
-        try:
-            example_dir, copied = app_paths.prepare_example_copy(args.example)
-        except Exception as exc:  # noqa: BLE001
-            _print("example open failed: %s: %s" % (type(exc).__name__, exc))
-            return 2
-        logger.info("Opened bundled example %s copy at %s (fresh=%s)",
-                    args.example, example_dir, copied)
-        project = Project.load(example_dir)
+    project = Project.load(args.project) if args.project else None
     window = WorkbenchWindow(project)
     window.show()
     if args.tab == "preview":

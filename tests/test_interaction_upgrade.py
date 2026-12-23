@@ -13,8 +13,9 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
-from frreact_workbench.core.project import Project, create_project
+from frreact_workbench.core.project import create_project
 from frreact_workbench.core.roi import ROI
+from frreact_workbench.core.dragonfly_import import roi_runs_relative
 from frreact_workbench.gui import main_window as mw
 from frreact_workbench.gui.canvas import (SliceView, _mask_boundary_edges,
                                           _rotate_array)
@@ -24,9 +25,6 @@ from frreact_workbench.gui.responsive import (fit_splitter_sizes,
 from frreact_workbench.gui.viewer3d import (ThreeDViewModel,
                                              compute_preview_stride,
                                              sample_indices)
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXAMPLE2 = os.path.join(ROOT, "examples", "example2")
 
 
 class FakeViewer:
@@ -296,34 +294,46 @@ def test_rotated_drawing_maps_back_to_original_coordinates(app, demo_project,
     app.processEvents()
 
 
-def test_example2_ring_mask_outline_keeps_hole_and_3d_targets_roi(
-        app, monkeypatch, tmp_path):
-    project = Project.load(EXAMPLE2)
+def test_mask_ring_outline_keeps_hole_and_3d_targets_roi(
+        app, synthetic_volume, monkeypatch, tmp_path):
+    project = create_project(str(tmp_path / "ring_proj"), "synthetic_ring",
+                             synthetic_volume["manifest"])
+    ring_mask = np.zeros((13, 12), dtype=bool)  # bbox y=[3,16), x=[2,14)
+    ring_mask[1:12, 1:11] = True
+    ring_mask[5:8, 4:8] = False    # off-centre hole
+    ring_mask[6:9, 1:3] = False    # side notch inside the bbox
+    ring_roi = ROI(
+        roi_id="roi_ring_mask", name="55R inclusion ring", shape_kind="mask",
+        params={"x0": 2, "y0": 3, "x1": 14, "y1": 16,
+                "runs": roi_runs_relative(ring_mask)},
+        z_start=1, z_end=10, color="#48c9b0")
+    project.rois.add(ring_roi)
+    project.save()
+
     window = _make_window(app, project, monkeypatch, tmp_path)
     window.tabs.setCurrentIndex(0)
     app.processEvents()
-    assert window.roi_list.count() == 2
+    assert window.roi_list.count() == 1
     assert window.current_roi() is None
-    assert window.view3d_model.shape == (160, 160, 160)
+    assert window.view3d_model.shape == (12, 20, 16)
     assert window.view3d_target_id is None
 
-    ring_roi = project.rois.rois[1]
-    item = window.roi_list.item(1)
+    item = window.roi_list.item(0)
     item.setSelected(True)
     window.roi_list.setCurrentItem(item)
-    window.sliders["z"].setValue(60)
+    window.sliders["z"].setValue(5)
     app.processEvents()
-    assert window.current_roi().roi_id == "roi_55r_inclusion_ring"
-    assert window.view3d_target_id == "roi_55r_inclusion_ring"
-    assert window.view3d_model.shape == (62, 80, 64)  # ROI bbox, not full sample
+    assert window.current_roi().roi_id == "roi_ring_mask"
+    assert window.view3d_target_id == "roi_ring_mask"
+    assert window.view3d_model.shape == (9, 13, 12)  # ROI bbox, not full sample
     outline = window.views["z"]._roi_outline
     assert outline is not None
-    expected = ring_roi.mask_view("z", 60, window.volume.shape)
+    expected = ring_roi.mask_view("z", 5, window.volume.shape)
     assert np.array_equal(outline, expected)
     # Hole and side notch are transparent in the selected outline mask.
-    assert bool(outline[60, 109]) is True   # solid outer ring
-    assert bool(outline[86, 109]) is False   # off-centre hole
-    assert bool(outline[80, 94]) is False    # side notch (not the bounding box)
+    assert bool(outline[6, 5]) is True     # solid outer ring (y=3+3, x=2+3)
+    assert bool(outline[9, 7]) is False    # off-centre hole (y=3+6, x=2+5)
+    assert bool(outline[10, 3]) is False   # side notch inside the bbox
 
     window.show_3d_preview()
     app.processEvents()
@@ -331,14 +341,14 @@ def test_example2_ring_mask_outline_keeps_hole_and_3d_targets_roi(
     assert "55R inclusion ring" in status
     assert "display masked to ROI" in status
     assert "actual sampling step=1" in status
-    assert "shown shape=[62, 80, 64]" in status
+    assert "shown shape=[9, 13, 12]" in status
 
     # Clear selection returns the 3D target to the full sample.
     window.clear_roi_selection()
     app.processEvents()
     assert window.current_roi() is None
     assert window.view3d_target_id is None
-    assert window.view3d_model.shape == (160, 160, 160)
+    assert window.view3d_model.shape == (12, 20, 16)
     assert "Full sample" in window.preview_status.text()
     window.close()
     app.processEvents()

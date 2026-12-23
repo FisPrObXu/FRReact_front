@@ -1,16 +1,16 @@
 # Quick start
 
-Open an included CT project first, then apply the workflow to your own scan. The included projects work independently of Dragonfly.
+Open a CT project first, then apply the workflow to your own scan. The optional example projects work independently of Dragonfly.
 
 ## Install on Windows
 
-[Download the Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe) and run it under your Windows account. It includes Python and the required libraries. Open **FRReact_front** from the Start menu and [try an example](#open-an-included-example). Press **F1** to open the offline manual.
+[Download the Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe) and run it under your Windows account. It includes Python and the required libraries. Open **FRReact_front** from the Start menu and [download an example project](#download-and-open-an-example-project) if you want sample data. Press **F1** to open the offline manual.
 
 ## Set up the source ZIP
 
 ### 1. Download and extract FRReact_front
 
-Download [FRReact_front-v1.0.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0). Extract it to a writable folder and open PowerShell where `README.md` and `requirements.txt` are located.
+Download [FRReact_front-v1.0.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0). Extract it to a writable folder and open PowerShell where `README.md` and `requirements.txt` are located. The source ZIP contains the application, tests, tools and PDF guides; example projects are not included.
 
 ![Open the release asset](assets/steps/download.svg)
 
@@ -34,35 +34,43 @@ The CUDA wheels enable optional GPU feature extraction. For a CPU-only installat
 
 ![Install the pinned dependencies](assets/steps/dependencies.svg)
 
-## Open an included example
+## Download and open an example project
 
-### 4. Open a bundled example
+The installer, source ZIP and application bundle do not include example projects. There is no **Open Example** menu, no `--example` option and no example shortcut.
 
-The installed Start menu includes **Open Example 1** and **Open Example 2 (55R)**. Inside the app, use **File → Open Example → Example 1** or **Example 2 (55R)**. The app copies the read-only bundled example into a writable user folder (`Documents/FRReact/examples/<name>`, or `FRREACT_FRONT_EXAMPLES_DIR`) and opens that copy; the source package is never modified. Example2 is a real 160 × 160 × 160 crop of the 55R volume with two saved ROIs (a rectangle and a non-rectangular mask with a hole and side notch).
+### 4. Download, extract and reassemble the example parts
 
-![Locate the included example projects](assets/steps/find-example.svg)
+Download all three parts from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0):
 
-### 5. Launch the workbench
+- [FRReact_front-v1.0-examples-part1.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part1.zip)
+- [FRReact_front-v1.0-examples-part2.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part2.zip)
+- [FRReact_front-v1.0-examples-part3.zip](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part3.zip)
+
+Extract all three into the same writable folder so they merge into one `examples` folder, then run `examples\reassemble_examples.cmd`. The script joins `example2\dataset\volume.uint16.raw.part1`, `part2` and `part3` into `example2\dataset\volume.uint16.raw` and checks its SHA-256. Example2 is the complete `55R-1W109-111` grayscale volume (2200 × 2300 × 500 voxels, uint16, 5,060,000,000 bytes) with scan metadata only and no ROI, segmentation, flow assignment or derived exports. Example1 preserves the earlier 128³ CT crop with a saved ROI, attenuation-class phases and a legacy export. See [DATA_NOTES.md](../DATA_NOTES.md) for hashes and permissions.
+
+![Download and reassemble the example projects](assets/steps/find-example.svg)
+
+### 5. Open a project
+
+In the installed app, use **File → Open Project** and choose `examples\example1` or `examples\example2`. Or from source, open the folder directly:
 
 ```powershell
-.\.venv\Scripts\python.exe -m frreact_workbench --example example1
+.\.venv\Scripts\python.exe -m frreact_workbench --project examples\example1
 ```
 
-Or from source, open `examples/example1` directly with `--project examples/example1`. Select **Volume ROI** in the ROI list and inspect the XY, XZ, and YZ views; the selected ROI gets a yellow 2D outline and becomes the 3D Preview target. Use **Clear Selection** (or click blank list area) to return the 3D target to the full sample without deleting the ROI. The status bar shows **FRReact_front v1.0**. To use the launcher, run `Start_FRReact.cmd` and select the project from the **File** menu.
+Example1 has a saved **Volume ROI**: select it in the ROI list and inspect the XY, XZ, and YZ views; the selected ROI gets a yellow 2D outline and becomes the 3D Preview target. Use **Clear Selection** (or click blank list area) to return the 3D target to the full sample without deleting the ROI. Example2 starts with no ROI; draw one with **Draw Cube** or **Draw Cuboid**. The status bar shows **FRReact_front v1.0**. To use the launcher, run `Start_FRReact.cmd` and choose the project from the **File** menu.
 
-![Open an included project and select the saved ROI](assets/steps/open-example.svg)
-
-![Grayscale slice from the 55R example structure export](../examples/example2/structure_export/preview/xy_gray_045.png)
+![Open an example project in FRReact](assets/steps/open-example.svg)
 
 ### 6. Check the project from the CLI
 
 Review the volume dimensions, spacing, and ROI without editing the project.
 
 ```powershell
-.\.venv\Scripts\python.exe -m frreact_workbench.cli inspect --project examples/example1
+.\.venv\Scripts\python.exe -m frreact_workbench.cli inspect --project examples\example1
 ```
 
-![Inspect the example project on the command line](assets/steps/cli-inspect.svg)
+![Inspect the project on the command line](assets/steps/cli-inspect.svg)
 
 ## Open your own volume
 

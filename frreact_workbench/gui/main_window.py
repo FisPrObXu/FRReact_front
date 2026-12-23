@@ -3046,14 +3046,6 @@ class WorkbenchWindow(QMainWindow):
         for act in (act_new, act_open, act_save):
             menu_file.addAction(act)
         self.recent_menu = menu_file.addMenu("Open Recent")
-        self.example_menu = menu_file.addMenu("Open Example")
-        for label, example_name in (("Example 1", "example1"),
-                                    ("Example 2 (55R)", "example2")):
-            example_action = QAction(label, self)
-            example_action.triggered.connect(
-                lambda checked=False, target=example_name:
-                self.open_example(target))
-            self.example_menu.addAction(example_action)
         menu_file.addSeparator()
         menu_file.addAction(act_export_b)
         menu_file.addAction(act_recent)
@@ -3328,21 +3320,6 @@ class WorkbenchWindow(QMainWindow):
         self._settings.set("last_directory", self._last_directory)
         self.set_project(project)
         return True
-
-    def open_example(self, name: str) -> bool:
-        """Open a writable copy of a bundled example; never edit resources."""
-        try:
-            path, copied = app_paths.prepare_example_copy(str(name))
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Open Example",
-                                "%s: %s" % (type(exc).__name__, exc))
-            return False
-        opened = self.open_project_path(path)
-        if opened:
-            self.statusBar().showMessage(
-                "%s bundled example %s copy: %s"
-                % ("Copied" if copied else "Opened existing", name, path), 12000)
-        return opened
 
     def set_project(self, project: Project) -> None:
         self._loading_project = True

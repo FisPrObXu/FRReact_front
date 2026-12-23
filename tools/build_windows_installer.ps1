@@ -182,7 +182,6 @@ if (-not $SkipSmoke) {
     $diag = Get-Content -LiteralPath $smokeReport -Raw | ConvertFrom-Json
     if (-not $diag.frozen) { Fail "Diagnostics did not report frozen=True." }
     if (-not $diag.manual_exists) { Fail "Bundled user guide is missing." }
-    if (-not $diag.examples -or $diag.examples.Count -lt 1) { Fail "Bundled examples are missing." }
     $badModules = @($diag.modules.PSObject.Properties | Where-Object { $_.Value -match '^ERROR' })
     Write-Host "  modules: $($diag.modules.PSObject.Properties.Name -join ', ')"
     if ($badModules.Count -gt 0) {

@@ -49,7 +49,7 @@ New-Item -ItemType Directory -Path $pkg -Force | Out-Null
 
 Write-Host "Build stage: $stage"
 Write-Host "1/6 Copy source and documentation"
-foreach ($name in @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs", "examples")) {
+foreach ($name in @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs")) {
     Copy-Tree (Join-Path $SourceRoot $name) (Join-Path $pkg $name) @("__pycache__", ".pytest_cache")
 }
 foreach ($name in @("README.md", "CHANGELOG.md", "requirements.txt",
@@ -140,7 +140,7 @@ $manifest = [ordered]@{
     built_at = $builtAt
     runtime = if ($SkipRuntime) { "excluded" } else { "bundled" }
     runtime_version = $runtimeVersion
-    included = @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs", "examples", "exports", "tools") + $(if (-not $SkipRuntime) { @("runtime") })
+    included = @("frreact_workbench", "frreact_front", "ctpro_workbench", "scripts", "tests", "docs", "exports", "tools", "packaging") + $(if (-not $SkipRuntime) { @("runtime") })
     excluded = @("external projects", "results", "dragonfly_import",
                  ".venv", ".pytest_cache", "large multiroi_ui_project_* scratch projects")
     payload_file_count = $fileList.Count
@@ -149,7 +149,7 @@ $manifest = [ordered]@{
     launch = "Start_FRReact.cmd"
     plugin_install = "Install_FRReact_Plugin.cmd"
     bridge_exchange = "FRReact_front/exports/dragonfly_bridge"
-    notes = "Includes the example1 and example2 project volumes. See DATA_NOTES.md."
+    notes = "Source, tests, documentation, tools and packaging. The example1 and example2 projects are distributed separately in the three FRReact_front-v1.0-examples-part*.zip release assets; see DATA_NOTES.md."
 }
 $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $pkg "RELEASE_MANIFEST.json") -Encoding UTF8
 

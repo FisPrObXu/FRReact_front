@@ -16,6 +16,7 @@ import runpy
 import shutil
 import subprocess
 import tempfile
+import time
 from urllib.parse import urljoin
 from pathlib import Path
 
@@ -316,7 +317,19 @@ def render_pdf(html_path: Path, pdf_path: Path) -> None:
             errors="replace",
             timeout=180,
         )
-        if result.returncode == 0 and temp_pdf.is_file():
+        # Recent Edge builds return from the launcher before the PDF is written.
+        deadline = time.monotonic() + 90.0
+        ready = False
+        while time.monotonic() < deadline:
+            if temp_pdf.is_file() and temp_pdf.stat().st_size > 0:
+                try:
+                    if temp_pdf.read_bytes().rstrip().endswith(b"%%EOF"):
+                        ready = True
+                        break
+                except OSError:
+                    pass
+            time.sleep(0.25)
+        if result.returncode == 0 and ready:
             shutil.copyfile(temp_pdf, pdf_path)
             return
     raise RuntimeError(f"Edge PDF failed ({result.returncode}): {result.stderr}")

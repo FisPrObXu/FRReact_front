@@ -1,6 +1,6 @@
 # Manual verification
 
-Use an [included example](../examples/README.md) for GUI and export checks. Use a separately identified scan and a running Dragonfly session for native operations.
+Download the example projects from the [v1.0 release](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0) (see [DATA_NOTES.md](../DATA_NOTES.md)) or use your own project for GUI and export checks. Use a separately identified scan and a running Dragonfly session for native operations.
 
 - [ ] Launch the workbench and open the project. Confirm shape, dtype, spacing, and their provenance indicators.
 
@@ -35,4 +35,4 @@ Use an [included example](../examples/README.md) for GUI and export checks. Use 
 
   ![Record what the operator verified](assets/steps/operator-evidence.svg)
 
-The [example walkthrough](validation.md) shows the supplied structure export. A successful software or package check does not establish mineral identity or calibrated hydraulic properties.
+The [example walkthrough](validation.md) describes the separate example downloads and a local export review. A successful software or package check does not establish mineral identity or calibrated hydraulic properties.

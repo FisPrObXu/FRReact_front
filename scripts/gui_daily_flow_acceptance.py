@@ -26,7 +26,8 @@ from frreact_workbench.core.project import Project, create_project  # noqa: E402
 from frreact_workbench.gui import main_window as mw  # noqa: E402
 from frreact_workbench.gui.dialogs import NewProjectDialog  # noqa: E402
 
-EXAMPLE = os.path.join(ROOT, "examples", "example2")
+SOURCE_PROJECT = os.environ.get("FRREACT_ACCEPTANCE_PROJECT") or os.path.join(
+    ROOT, "projects", "55R-1W109-111_entire")
 OUT = os.path.join(ROOT, "artifacts", "gui_run_v113", "daily")
 SHOTS = os.path.join(OUT, "shots")
 
@@ -49,7 +50,7 @@ def main() -> int:
         setattr(mw.QMessageBox, name, staticmethod(lambda *a, **k: None))
     setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
 
-    manifest = Project.load(EXAMPLE).dataset_manifest
+    manifest = Project.load(SOURCE_PROJECT).dataset_manifest
     parent = os.path.join(OUT, "projects")
     os.makedirs(parent, exist_ok=True)
     name = "daily_%s" % datetime.now().strftime("%Y%m%d_%H%M%S")

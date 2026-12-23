@@ -7,8 +7,8 @@ without recomputation.
 Usage::
 
     .venv\\Scripts\\python.exe scripts\\write_identity_supplement.py ^
-        --project examples\\example2 ^
-        --package examples\\example2\\structure_export ^
+        --project <project_dir> ^
+        --package <project_dir>\\structure_export ^
         --out-dir exports\\handoff\\<run_dir>
 """
 from __future__ import annotations

@@ -33,7 +33,8 @@ from frreact_workbench.core.project import Project, create_project  # noqa: E402
 from frreact_workbench.gui import main_window as mw  # noqa: E402
 from frreact_workbench.gui.dialogs import NewProjectDialog  # noqa: E402
 
-EXAMPLE = os.path.join(ROOT, "examples", "example2")
+SOURCE_PROJECT = os.environ.get("FRREACT_ACCEPTANCE_PROJECT") or os.path.join(
+    ROOT, "projects", "55R-1W109-111_entire")
 OUT_DIR = os.path.join(ROOT, "artifacts", "gui_run_v112")
 SHOTS = os.path.join(OUT_DIR, "workflow")
 
@@ -63,7 +64,7 @@ def main(argv=None) -> int:
         return path
 
     # 1) New items: Only parent directories selected and names entered, software created subfolders
-    manifest = Project.load(EXAMPLE).dataset_manifest
+    manifest = Project.load(SOURCE_PROJECT).dataset_manifest
     parent = os.path.join(OUT_DIR, "projects")
     os.makedirs(parent, exist_ok=True)
     name = "accept_%s" % datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -99,7 +100,7 @@ def main(argv=None) -> int:
         window.tabs.currentIndex()), "status": window.preview_status.text()})
     steps[-1]["screenshot"] = shot(window, "02_preview_before_roi")
 
-    # 3) ROI Cut (a 128 ⁇ 3 window consistent with the example)
+    # 3) ROI Cut (a 128^3 window inside the source volume)
     window.z_start_spin.setValue(936)
     window.z_end_spin.setValue(1064)
     window.on_roi_drawn({"shape_kind": "rectangle",
@@ -172,7 +173,7 @@ def main(argv=None) -> int:
         "app_version": __version__,
         "mode": "online" if args.online else "offscreen",
         "backend": backend_probe.current().to_dict(),
-        "example_project": EXAMPLE,
+        "source_project": SOURCE_PROJECT,
         "project_root": target,
         "export_parent": out_dir,
         "elapsed_s": round(time.time() - started, 2),
