@@ -1,6 +1,12 @@
 # FRReact_front v1.0
 
-**FRReact** is the **Fluid–Rock Reactive Transport Simulator** (流体—岩石反应输运模拟平台). This release packages its Windows desktop interface, FRReact Native Bridge, and illustrated guides. The installer and source ZIP no longer bundle example projects; the two examples are optional separate downloads. The workbench imports as `frreact_workbench`.
+**FRReact_front** is the **A-side CT data preprocessing front-end** for the **FRReact** simulation platform (B-side, Fluid–Rock Reactive Transport Simulator): it prepares CT images, 3D structures and structure data packages for the FRReact platform. This release packages its Windows desktop interface, FRReact Native Bridge, and illustrated guides. FRReact_front 是 FRReact 仿真平台的 A 端 CT 数据前处理前端：为 FRReact 平台准备 CT 图像、三维结构与结构数据包，产出结构数据包供下游 FRReact 平台（B 端）使用。The installer and source ZIP no longer bundle example projects; the two examples are optional separate downloads. The workbench imports as `frreact_workbench`.
+
+## December 28, 2026 A-side branding and positioning refresh (same product version 1.0, new build ID)
+
+- **FRReact_front-specific README banner:** replaced the shared FRReact-style banner with dedicated light and dark banners (`docs/assets/brand/frreact-front-banner-light.png`, `frreact-front-banner-dark.png`) and a standalone logo (`frreact-front-logo.png`). The banner title is `FRReact_front` with the A-side subtitles "CT Data Preprocessing Front-end for the FRReact Platform" / "面向 FRReact 平台的 CT 数据前处理工作台（A 端）", a warm paper/charcoal and amber layout, and a CT RAW → FRReact_front (A-side) → Structure package → FRReact platform (B-side) pipeline strip; the shared `frreact-banner-*.png` files and the Fluid–Rock Reactive Transport Simulator / 流体—岩石反应输运模拟平台 subtitle were removed.
+- **Positioning in the guides:** the README, release notes and quick start now state that FRReact_front is the A-side CT data preprocessing front-end for the FRReact platform (B-side); the PDF cover no longer labels the guides with the platform simulator subtitle.
+- **Rebuilt release assets:** the Windows installer and source ZIP were rebuilt from the updated `main`, and tag `v1.0` now points to the new build commit. Product version remains 1.0; source compatibility, data formats and quantitative exports are unchanged.
 
 ## December 23, 2026 rebuild (same product version 1.0, new build ID)
 

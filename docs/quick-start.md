@@ -1,5 +1,7 @@
 # Quick start
 
+**FRReact_front** is the **A-side CT data preprocessing front-end** for the **FRReact** simulation platform (B-side): it prepares CT images, 3D structures and structure data packages for the FRReact platform. FRReact_front 是 FRReact 仿真平台的 A 端 CT 数据前处理前端：为 FRReact 平台准备 CT 图像、三维结构与结构数据包，产出结构数据包供下游 FRReact 平台（B 端）使用。
+
 Open a CT project first, then apply the workflow to your own scan. The optional example projects work independently of Dragonfly.
 
 ## Install on Windows

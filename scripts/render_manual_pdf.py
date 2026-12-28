@@ -264,12 +264,12 @@ def build_html(markdown_path: Path, title: str, subtitle: str) -> str:
     body = re.sub(r'href="([^"]+)"', lambda m: f'href="{urljoin(base, m[1])}"', body)
     cover = f"""
 <div class="cover">
-  <div class="kicker">FRReact</div>
+  <div class="kicker">FRReact_front</div>
   <div class="rule"></div>
   <h1>{html.escape(title)}</h1>
   <div class="subtitle">{html.escape(subtitle)}</div>
   <div class="meta">
-    Fluid–Rock Reactive Transport Simulator<br>
+    A-side CT data preprocessing front-end for the FRReact platform<br>
     Windows desktop edition
   </div>
   <div class="notice">CT attenuation classes describe image intensity. Use independent
