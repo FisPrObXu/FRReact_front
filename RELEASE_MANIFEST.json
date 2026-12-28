@@ -1,13 +1,13 @@
 {
     "product": "FRReact_front",
     "platform": "FRReact",
-    "description_en": "Fluid–Rock Reactive Transport Simulator",
+    "description_en": "CT Data Preprocessing Front-end for the FRReact Platform",
     "product_version": "1.0",
     "package_version": "1.0",
     "release_tag": "v1.0",
     "release_asset_name": "FRReact_front-v1.0.zip",
     "source_commit": "",
-    "built_at": "2026-12-23T22:49:52.166235+08:00",
+    "built_at": "2026-12-28T17:53:40.310615+08:00",
     "runtime": "excluded",
     "runtime_version": "not-included",
     "included": [
@@ -30,7 +30,7 @@
         "large multiroi_ui_project_* scratch projects"
     ],
     "payload_file_count": 244,
-    "payload_bytes": 3753978,
+    "payload_bytes": 3727701,
     "payload_gib": 0.0,
     "launch": "Start_FRReact.cmd",
     "plugin_install": "Install_FRReact_Plugin.cmd",
