@@ -269,7 +269,6 @@ def build_html(markdown_path: Path, title: str, subtitle: str) -> str:
   <h1>{html.escape(title)}</h1>
   <div class="subtitle">{html.escape(subtitle)}</div>
   <div class="meta">
-    A-side CT data preprocessing front-end for the FRReact platform<br>
     Windows desktop edition
   </div>
   <div class="notice">CT attenuation classes describe image intensity. Use independent

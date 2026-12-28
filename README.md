@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/frreact-front-banner-dark.png">
-    <img src="docs/assets/brand/frreact-front-banner-light.png" alt="FRReact_front 1.0 — CT Data Preprocessing Front-end for the FRReact Platform (面向 FRReact 平台的 CT 数据前处理工作台，A 端)" width="100%">
+    <img src="docs/assets/brand/frreact-front-banner-light.png" alt="FRReact_front — CT Data Preprocessing Front-end for the FRReact Platform (面向 FRReact 平台的 CT 数据前处理工作台)" width="100%">
   </picture>
 </p>
 
-<h1 align="center">FRReact_front 1.0</h1>
+<h1 align="center">FRReact_front</h1>
 
-<p align="center"><b>A-side CT data preprocessing front-end for the FRReact simulation platform</b><br>面向 FRReact 平台的 CT 数据前处理工作台（A 端）</p>
+<p align="center"><b>CT Data Preprocessing Front-end for the FRReact Platform</b><br>面向 FRReact 平台的 CT 数据前处理工作台</p>
 
 **FRReact_front** is the **A-side CT data preprocessing front-end** for the [FRReact](https://github.com/FisPrObXu/FRReact) simulation platform (B-side): it prepares CT images, 3D structures and **structure data packages** for the FRReact platform — inspect micro-CT volumes, define 3D regions of interest, segment attenuation classes, and export voxel-scale structure data for downstream modeling. The FRReact Native Bridge connects the interface to Dragonfly. FRReact_front 是 FRReact 仿真平台的 A 端 CT 数据前处理前端：为 FRReact 平台准备 CT 图像、三维结构与结构数据包，产出结构数据包供下游 FRReact 平台（B 端）使用。
 
@@ -15,7 +15,7 @@
 
 **[Windows x64 installer](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-1.0-Windows-x64-Setup.exe)** · [Source and PDF guides](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0.zip) · [Example projects: part 1](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part1.zip) · [part 2](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part2.zip) · [part 3](https://github.com/FisPrObXu/FRReact_front/releases/download/v1.0/FRReact_front-v1.0-examples-part3.zip) · [Release notes](https://github.com/FisPrObXu/FRReact_front/releases/tag/v1.0)
 
-The **December 28, 2026** rebuild keeps product version 1.0 and gives FRReact_front its own README banner and A-side CT data preprocessing positioning (distinct from the [FRReact](https://github.com/FisPrObXu/FRReact) simulation platform repository). It retains the December 23 icon refresh, the **File → New Project (CT RAW)** file dialog fix, and the earlier 3D grayscale and region-of-interest preview improvements. The installer and source ZIP do not include example projects: the two examples are distributed separately as three split ZIP parts in the release.
+The **December 28, 2026** rebuild keeps product version 1.0 and gives FRReact_front README banners in the same visual style as the [FRReact](https://github.com/FisPrObXu/FRReact) platform repository, with the `FRReact_front` title and the English/Chinese CT data preprocessing subtitles, while keeping the A-side CT data preprocessing positioning distinct from the platform repository. It retains the December 23 icon refresh, the **File → New Project (CT RAW)** file dialog fix, and the earlier 3D grayscale and region-of-interest preview improvements. The installer and source ZIP do not include example projects: the two examples are distributed separately as three split ZIP parts in the release.
 
 ### Windows
 
